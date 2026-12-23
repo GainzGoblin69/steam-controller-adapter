@@ -32,7 +32,8 @@ static int s_request = -1;
 int sc2_map_take_mode_request(void) { int r = s_request; s_request = -1; return r; }
 
 static const sc2_profile_t* profile(int mode)
-{ return &sc2_cfg.p[mode == USB_OUTPUT_MODE_XINPUT ? PROFILE_XBOX : PROFILE_SWITCH]; }
+{ return &sc2_cfg.p[mode == USB_OUTPUT_MODE_XINPUT ? PROFILE_XBOX
+                  : mode == USB_OUTPUT_MODE_DUALSENSE ? PROFILE_PS5 : PROFILE_SWITCH]; }
 
 uint8_t sc2_map_rumble(uint8_t v, int mode)
 { if (mode == USB_OUTPUT_MODE_SETUP) return v;         // test buzz: app sends final strength
@@ -104,6 +105,28 @@ static uint32_t pad_run(input_event_t* ev, pad_t* st, int i, uint8_t mode, uint8
     return st->dir;
 }
 
+// Steam pads -> the PS5 controller's one touchpad. The first thumb down is always
+// finger 1, because many games only read that one, and a finger keeps its slot
+// until it lifts.
+static void touchpad(input_event_t* ev, const sc2_profile_t* p)
+{
+    static int8_t slot[2] = { -1, -1 };                 // which pad each finger is
+    const uint8_t m[2] = { p->lpad_mode, p->rpad_mode };
+    uint16_t x[2], y[2]; bool on[2];
+    for (int i = 0; i < 2; i++) {
+        on[i] = ev->touch[i].active && (m[i] == PAD_TOUCH || m[i] == PAD_TOUCH_HALF);
+        x[i] = ev->touch[i].x; y[i] = ev->touch[i].y;
+        if (m[i] == PAD_TOUCH_HALF) x[i] = (uint16_t)(x[i] / 2 + (i ? 32768 : 0));
+    }
+    for (int f = 0; f < 2; f++) if (slot[f] >= 0 && !on[slot[f]]) slot[f] = -1;
+    for (int i = 0; i < 2; i++) if (on[i] && slot[0] != i && slot[1] != i) slot[slot[0] < 0 ? 0 : 1] = (int8_t)i;
+    for (int f = 0; f < 2; f++) {
+        ev->touch[f].active = slot[f] >= 0;
+        if (slot[f] >= 0) { ev->touch[f].x = x[slot[f]]; ev->touch[f].y = y[slot[f]]; }
+    }
+    ev->has_touch = true;
+}
+
 static int16_t scale16(int16_t v, uint8_t pct, bool inv)
 { int32_t r = (int32_t)v * pct / 100; if (inv) r = -r; return r > 32767 ? 32767 : r < -32768 ? -32768 : (int16_t)r; }
 
@@ -127,13 +150,14 @@ void sc2_map_apply(input_event_t* ev, uint32_t raw, int mode, uint32_t now)
         .pad = { ev->touch[0].x, ev->touch[0].y, ev->touch[1].x, ev->touch[1].y },
     };
 
-    // --- Mode change: all four back buttons + X (Xbox) / Y (Switch) / A (setup).
+    // --- Mode change: all four back buttons + X (Xbox) / Y (Switch) / B (PS5) / A (setup).
     // Always the physical buttons, whatever they are mapped to.
-    const uint32_t pick = src & (S(SRC_X) | S(SRC_Y) | S(SRC_A));
+    const uint32_t pick = src & (S(SRC_X) | S(SRC_Y) | S(SRC_B) | S(SRC_A));
     if ((src & PADDLES) == PADDLES) {
         chord = true;
         int want = pick == S(SRC_X) ? USB_OUTPUT_MODE_XINPUT
                  : pick == S(SRC_Y) ? USB_OUTPUT_MODE_SWITCH_PRO
+                 : pick == S(SRC_B) ? USB_OUTPUT_MODE_DUALSENSE
                  : pick == S(SRC_A) ? USB_OUTPUT_MODE_SETUP : -1;
         static int last_want = -1;
         if (want < 0 || want != last_want) { combo_since = now ? now : 1; }
@@ -146,19 +170,20 @@ void sc2_map_apply(input_event_t* ev, uint32_t raw, int mode, uint32_t now)
     // Swallow buttons until the whole chord is released, so letting go of it
     // can't press anything in the game.
     if (chord) {
-        if (src & (PADDLES | S(SRC_X) | S(SRC_Y) | S(SRC_A))) { ev->buttons = 0; lp.down = rp.down = false; return; }
+        if (src & (PADDLES | S(SRC_X) | S(SRC_Y) | S(SRC_B) | S(SRC_A))) { ev->buttons = 0; ev->touch[0].active = ev->touch[1].active = false; lp.down = rp.down = false; return; }
         chord = false;
     }
     if (mode == USB_OUTPUT_MODE_SETUP) return;   // shown in the app, sent nowhere
 
     const sc2_profile_t* p = profile(mode);
-    const bool digital = mode != USB_OUTPUT_MODE_XINPUT;
+    const bool digital = mode == USB_OUTPUT_MODE_SWITCH || mode == USB_OUTPUT_MODE_SWITCH_PRO;
     deadzone(&ev->analog[ANALOG_LX], &ev->analog[ANALOG_LY], p->lstick_dead, p->invert & INV_LSTICK_Y);
     deadzone(&ev->analog[ANALOG_RX], &ev->analog[ANALOG_RY], p->rstick_dead, p->invert & INV_RSTICK_Y);
 
     bool lused = false, rused = false;
     uint32_t b = pad_run(ev, &lp, 0, p->lpad_mode, p->lpad_sens, src & S(SRC_LPAD), &lused)
                | pad_run(ev, &rp, 1, p->rpad_mode, p->rpad_sens, src & S(SRC_RPAD), &rused);
+    if (mode == USB_OUTPUT_MODE_DUALSENSE) touchpad(ev, p);
     if (lused) src &= ~S(SRC_LPAD);
     if (rused) src &= ~S(SRC_RPAD);
 

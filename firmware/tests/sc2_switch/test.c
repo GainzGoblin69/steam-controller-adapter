@@ -116,5 +116,24 @@ int main(void){
  CHECK(sc2_map_rumble(200,MODE)==200,"rumble 100");S->rumble=200;CHECK(sc2_map_rumble(200,MODE)==255,"rumble clamp");S->rumble=0;CHECK(!sc2_map_rumble(200,MODE),"rumble off");
  r=z;r.b=P4|1;feed(0x45,r);T+=700;feed(0x45,r);CHECK(sc2_map_take_mode_request()==USB_OUTPUT_MODE_SETUP,"-> setup");feed(0x45,z);
  MODE=USB_OUTPUT_MODE_SETUP;r=z;r.b=8;feed(0x45,r);CHECK(sc2_live.pressed==(1u<<SRC_Y)&&(sc2_live.flags&1),"live view");r.b=P4|8;feed(0x45,r);T+=700;feed(0x45,r);CHECK(sc2_map_take_mode_request()==USB_OUTPUT_MODE_SWITCH_PRO,"leave setup");
- sc2_cfg_t bad=sc2_cfg;bad.p[1].map[3]=99;CHECK(!sc2_cfg_valid(&bad),"bad map rejected");bad=sc2_cfg;bad.version=2;CHECK(!sc2_cfg_valid(&bad),"bad version rejected");
+ sc2_cfg_t bad=sc2_cfg;bad.p[1].map[3]=99;CHECK(!sc2_cfg_valid(&bad),"bad map rejected");bad=sc2_cfg;bad.version=9;CHECK(!sc2_cfg_valid(&bad),"bad version rejected");
+ // ---- PS5 layout ----
+ MODE=USB_OUTPUT_MODE_DUALSENSE;sc2_cfg_defaults(&sc2_cfg);S=&sc2_cfg.p[PROFILE_PS5];sc2_live=(sc2_live_t){0};feed(0x45,z);
+ r=z;r.lt=16384;feed(0x45,r);CHECK(ev.analog[ANALOG_L2]>120&&ev.analog[ANALOG_L2]<135&&!(ev.buttons&JP_BUTTON_L2),"PS5 trigger travel %d",ev.analog[ANALOG_L2]);
+ CHECK(!ev.touch[0].active&&!ev.touch[1].active,"no touch");
+ r=z;r.b=0x200000;r.rpx=0;r.rpy=0;feed(0x45,r);CHECK(ev.touch[0].active&&!ev.touch[1].active,"right thumb first = finger 1");NEAR(ev.touch[0].x,49152,40);NEAR(ev.touch[0].y,32768,40);
+ CHECK(ev.analog[2]==128,"pad doesn't move the stick");
+ r.b|=0x2000000;r.lpx=-32768;r.lpy=32767;feed(0x45,r);CHECK(ev.touch[0].active&&ev.touch[1].active,"both");NEAR(ev.touch[0].x,49152,40);NEAR(ev.touch[1].x,0,4);NEAR(ev.touch[1].y,0,4);
+ r.b=0x2000000;feed(0x45,r);CHECK(!ev.touch[0].active&&ev.touch[1].active,"finger 2 keeps its slot");
+ feed(0x45,z);r=z;r.b=0x2000000;r.lpx=32767;feed(0x45,r);CHECK(ev.touch[0].active,"left alone = finger 1");NEAR(ev.touch[0].x,32767,4);
+ S->lpad_mode=PAD_TOUCH;feed(0x45,r);NEAR(ev.touch[0].x,65535,4);
+ feed(0x45,z);r=z;r.b=0x600000;feed(0x45,r);CHECK(ev.buttons==JP_BUTTON_A2,"pad press = touchpad press %x",ev.buttons);
+ S->rpad_mode=PAD_RIGHT_STICK;feed(0x45,z);feed(0x45,r);CHECK(!ev.touch[0].active,"stick pad sends no touch");
+ S->map[SRC_L4]=OUT_BOTTOM;sc2_cfg.p[PROFILE_SWITCH].map[SRC_L4]=OUT_TOP;S->gyro_yaw=50;feed(0x45,z);
+ for(int i=0;i<32;i++){r=z;r.b=1u<<i;r.g[2]=2000;feed(0x45,r);if(sc2_live.pressed==1u<<SRC_L4)break;}CHECK(ev.buttons==JP_BUTTON_B1,"back button remap %x",ev.buttons);CHECK(ev.gyro[1]==1000,"gyro speed %d",ev.gyro[1]);
+ feed(0x45,z);MODE=USB_OUTPUT_MODE_XINPUT;r=z;r.b=P4|2;feed(0x45,r);T+=700;feed(0x45,r);CHECK(sc2_map_take_mode_request()==USB_OUTPUT_MODE_DUALSENSE,"-> PS5");feed(0x45,z);
+ // ---- settings from 1.0 ----
+ {uint8_t v1[104];sc2_cfg_t d,o;sc2_cfg_defaults(&d);memcpy(v1,&d,104);v1[0]=1;v1[1]=START_SWITCH;v1[8]=OUT_TOP;CHECK(sc2_cfg_upgrade(&o,v1,104),"v1 loads");
+ CHECK(o.version==2&&o.start_mode==START_SWITCH&&o.p[0].map[0]==OUT_TOP&&o.p[PROFILE_PS5].lpad_mode==PAD_TOUCH_HALF,"v1 kept, PS5 added");
+ CHECK(sc2_cfg_upgrade(&o,(uint8_t*)&d,sizeof d),"v2 loads");CHECK(!sc2_cfg_upgrade(&o,v1,100)&&!sc2_cfg_upgrade(&o,(uint8_t*)&d,104),"bad sizes refused");v1[9]=99;CHECK(!sc2_cfg_upgrade(&o,v1,104)&&sc2_cfg_valid(&o),"bad v1 -> defaults");}
  printf(fails?"%d FAILED\n":"all passed\n",fails);return fails!=0;}

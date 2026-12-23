@@ -8,8 +8,8 @@
 #include <stdint.h>
 #include <stdbool.h>
 
-#define SC2_FW_VERSION  "1.0.0"
-#define SC2_CFG_VERSION 1
+#define SC2_FW_VERSION  "1.1.0"
+#define SC2_CFG_VERSION 2   // 2: added the PS5 layout and touchpad pad modes
 
 // Physical inputs (index into map[])
 enum { SRC_A, SRC_B, SRC_X, SRC_Y, SRC_LB, SRC_RB, SRC_LT, SRC_RT, SRC_L3, SRC_R3,
@@ -22,9 +22,10 @@ enum { OUT_NONE, OUT_BOTTOM, OUT_RIGHT, OUT_LEFT, OUT_TOP, OUT_L1, OUT_R1, OUT_L
        OUT_BACK, OUT_START, OUT_L3, OUT_R3, OUT_HOME, OUT_CAPTURE,
        OUT_DU, OUT_DD, OUT_DL, OUT_DR, OUT_COUNT };
 
-enum { PAD_OFF, PAD_LEFT_STICK, PAD_RIGHT_STICK, PAD_DPAD, PAD_MODE_COUNT };
-enum { START_LAST, START_XBOX, START_SWITCH, START_COUNT };
-enum { PROFILE_XBOX, PROFILE_SWITCH, PROFILE_COUNT };
+enum { PAD_OFF, PAD_LEFT_STICK, PAD_RIGHT_STICK, PAD_DPAD,
+       PAD_TOUCH, PAD_TOUCH_HALF, PAD_MODE_COUNT };   // the last two: PS5 touchpad
+enum { START_LAST, START_XBOX, START_SWITCH, START_PS5, START_COUNT };
+enum { PROFILE_XBOX, PROFILE_SWITCH, PROFILE_PS5, PROFILE_COUNT };
 enum { INV_PITCH = 1, INV_YAW = 2, INV_ROLL = 4, INV_LSTICK_Y = 8, INV_RSTICK_Y = 16, INV_FLAGS = 31 };
 
 typedef struct __attribute__((packed)) {
@@ -34,7 +35,7 @@ typedef struct __attribute__((packed)) {
     uint8_t lstick_dead, rstick_dead;   // 0..50 %
     uint8_t trigger_point;              // 1..100 % of travel (digital triggers)
     uint8_t rumble;                     // 0..200 %
-    uint8_t gyro_pitch, gyro_yaw, gyro_roll; // 0..250 % (Switch only)
+    uint8_t gyro_pitch, gyro_yaw, gyro_roll; // 0..250 % (Switch and PS5)
     uint8_t invert;                     // INV_*
     uint8_t reserved[8];
 } sc2_profile_t;
@@ -45,11 +46,13 @@ typedef struct __attribute__((packed)) {
     uint8_t reserved[6];
     sc2_profile_t p[PROFILE_COUNT];
 } sc2_cfg_t;
-_Static_assert(sizeof(sc2_profile_t) == 48 && sizeof(sc2_cfg_t) == 104, "wire format");
+_Static_assert(sizeof(sc2_profile_t) == 48 && sizeof(sc2_cfg_t) == 152, "wire format");
 
 extern sc2_cfg_t sc2_cfg;               // live settings
 void sc2_cfg_defaults(sc2_cfg_t* c);
 bool sc2_cfg_valid(const sc2_cfg_t* c);
+// Bring stored settings of any known version up to date. False if unusable.
+bool sc2_cfg_upgrade(sc2_cfg_t* out, const uint8_t* data, uint32_t len);
 
 // flash (sc2_cfg_flash.c)
 void sc2_cfg_load(void);

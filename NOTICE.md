@@ -7,7 +7,7 @@ Valve, Nintendo, Microsoft, Sony, Adafruit or the Joypad project.
 |---|---|---|
 | [Joypad OS](https://github.com/joypad-ai/joypad-os) at `e9e5c87a` | Apache-2.0 | The base firmware. `firmware/joypad-os.patch` lists every change to its files |
 | [GP2040-CE](https://github.com/OpenStickCommunity/GP2040-CE) | MIT | Wired Pro Controller behaviour and descriptors |
-| [Pico-DualSense-Switch-Bridge](https://github.com/thsrhwk01/Pico-DualSense-Switch-Bridge) | MIT | Pro Controller calibration data and rumble decoding |
+| [Pico-DualSense-Switch-Bridge](https://github.com/thsrhwk01/Pico-DualSense-Switch-Bridge) | MIT | Pro Controller calibration data and rumble decoding; PS5 controller USB layout |
 | [libxsm3](https://github.com/InvoxiPlayGames/libxsm3) | LGPL-2.1-or-later | Xbox 360 console sign-in. Unmodified here; relink with `firmware/build.sh` |
 | TinyUSB, tusb_xinput, Pico-PIO-USB | MIT | USB |
 | Raspberry Pi Pico SDK | BSD-3-Clause | Chip support |

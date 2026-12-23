@@ -3,9 +3,9 @@
 :root{color-scheme:light dark;--bg:#d6dfe2;--panel:#eaf0f1;--key:#fbfdfd;--ink:#16262d;--soft:#4c626b;--line:#a9b9bf;
   --mode:#0c6b80;--on:#fff;--warn:#9a2f12}
 @media (prefers-color-scheme:dark){:root{--bg:#142228;--panel:#1d2f36;--key:#2a4049;--ink:#e8f0f2;--soft:#a3b8c0;--line:#47606a;--mode:#62c4da;--on:#0b1a1f;--warn:#ffa588}}
-/* The accent is the light colour on the adapter: red = Switch, green = Xbox */
-body[data-profile="1"]{--mode:#bf1f35}body[data-profile="0"]{--mode:#17713f}
-@media (prefers-color-scheme:dark){body[data-profile="1"]{--mode:#ff8391}body[data-profile="0"]{--mode:#63d593}}
+/* The accent is the light colour on the adapter: red = Switch, green = Xbox, blue = PS5 */
+body[data-profile="1"]{--mode:#bf1f35}body[data-profile="0"]{--mode:#17713f}body[data-profile="2"]{--mode:#1f4fb5}
+@media (prefers-color-scheme:dark){body[data-profile="1"]{--mode:#ff8391}body[data-profile="0"]{--mode:#63d593}body[data-profile="2"]{--mode:#93b7ff}}
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.45 "Atkinson Hyperlegible",system-ui,sans-serif;
@@ -24,8 +24,8 @@ header{display:flex;align-items:center;justify-content:space-between;gap:12px;pa
 #status{display:flex;align-items:center;gap:8px;border:0;background:none;padding:8px 0;text-align:right}
 #status i{width:12px;height:12px;border-radius:50%;border:2px solid var(--soft);flex:none}
 #status.on i{background:var(--mode);border-color:var(--mode)}
-.tabs{display:grid;grid-template-columns:1fr 1fr;border:2px solid var(--mode);border-radius:8px;overflow:hidden;margin-bottom:16px}
-.tabs button{border:0;border-radius:0;background:none;font-weight:700;min-height:48px}
+.tabs{display:grid;grid-template-columns:repeat(3,1fr);border:2px solid var(--mode);border-radius:8px;overflow:hidden;margin-bottom:16px}
+.tabs button{border:0;border-radius:0;background:none;font-weight:700;min-height:48px;padding:6px 4px;line-height:1.15}
 .tabs button[aria-pressed=true]{background:var(--mode);color:var(--on)}
 /* ---- the key sheet: laid out the way the hands find it ---- */
 .sheet{background:var(--panel);border-radius:14px;padding:12px;display:grid;gap:14px}

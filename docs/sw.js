@@ -1,6 +1,6 @@
 // Keeps a complete copy of the app and firmware on the device.
 // BUILD is replaced by tools/release.py; changing it is what triggers an update.
-const BUILD = '9afe8169d69e';
+const BUILD = 'f3d8cb23c789';
 const NAME = 'adapter-' + BUILD;
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'device.js', 'updater.js', 'manifest.webmanifest',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png',

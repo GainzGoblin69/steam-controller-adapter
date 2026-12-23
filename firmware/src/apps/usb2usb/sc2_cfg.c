@@ -26,6 +26,23 @@ void sc2_cfg_defaults(sc2_cfg_t* c)
         p->rumble = 100;
         p->gyro_pitch = p->gyro_yaw = p->gyro_roll = 100;
     }
+    // PS5: each pad is its half of the touchpad and presses it. (Capture = touchpad press.)
+    sc2_profile_t* p = &c->p[PROFILE_PS5];
+    p->lpad_mode = p->rpad_mode = PAD_TOUCH_HALF;
+    p->map[SRC_LPAD] = p->map[SRC_RPAD] = OUT_CAPTURE;
+}
+
+bool sc2_cfg_upgrade(sc2_cfg_t* out, const uint8_t* d, uint32_t len)
+{
+    sc2_cfg_defaults(out);
+    if (len == sizeof(*out) && d[0] == SC2_CFG_VERSION) memcpy(out, d, len);
+    else if (len == 104 && d[0] == 1) {           // 1.0: Xbox and Switch layouts only
+        memcpy(out, d, len);
+        out->version = SC2_CFG_VERSION;
+    } else return false;
+    if (sc2_cfg_valid(out)) return true;
+    sc2_cfg_defaults(out);
+    return false;
 }
 
 bool sc2_cfg_valid(const sc2_cfg_t* c)

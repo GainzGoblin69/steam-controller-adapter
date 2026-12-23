@@ -25,8 +25,9 @@ static uint32_t crc32(const void* d, uint32_t n)
 }
 static bool good(const rec_t* r)
 {
-    return r->magic == MAGIC && r->len == sizeof(sc2_cfg_t) &&
-           r->crc == crc32(&r->cfg, sizeof(sc2_cfg_t)) && sc2_cfg_valid(&r->cfg);
+    static sc2_cfg_t tmp;
+    return r->magic == MAGIC && r->len <= sizeof(sc2_cfg_t) && r->crc == crc32(&r->cfg, r->len) &&
+           sc2_cfg_upgrade(&tmp, (const uint8_t*)&r->cfg, r->len);
 }
 
 void sc2_cfg_load(void)
@@ -36,7 +37,7 @@ void sc2_cfg_load(void)
         const rec_t* r = slot(i);
         if (good(r) && (s_cur < 0 || (int32_t)(r->seq - s_seq) > 0)) { s_cur = i; s_seq = r->seq; }
     }
-    if (s_cur >= 0) memcpy(&sc2_cfg, &slot(s_cur)->cfg, sizeof(sc2_cfg));
+    if (s_cur >= 0) sc2_cfg_upgrade(&sc2_cfg, (const uint8_t*)&slot(s_cur)->cfg, slot(s_cur)->len);
 }
 
 static void __no_inline_not_in_flash_func(program)(void* arg)

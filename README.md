@@ -4,6 +4,7 @@ Firmware for the Adafruit Feather RP2040 with USB Host (#5723) that lets the 202
 
 - a **wired Switch Pro Controller**, with motion and rumble
 - an **Xbox 360 controller** on Windows, without Steam
+- a **PS5 controller** (DualSense) on Windows, with motion, touchpad and rumble, for PC games that support one
 
 A companion web app changes the buttons, sticks, trackpads, motion and rumble from an Android phone or a
 computer. It works offline after the first visit.
@@ -26,14 +27,26 @@ Plug the controller's puck into the Feather, and the Feather into the Switch 2 d
 | Hold all four back buttons and | Light | |
 |---|---|---|
 | Y | red | Switch |
-| X | green | PC / Xbox |
+| X | green | PC as Xbox controller |
+| B | blue | PC as PS5 controller |
 | A | blue-green | Setup, for the app |
 
-The BOOT button also works: press twice to swap Switch and PC, three times for setup, or hold two seconds
+The BOOT button also works: press twice to step through Xbox, Switch and PS5, three times for setup, or hold two seconds
 for a basic Switch controller without motion or rumble (pink).
 
 On the Switch 2, turn on **System Settings > Controllers & Accessories > Nintendo Switch Pro Controller
 Wired Communication**.
+
+## PS5 mode on a PC
+
+The two trackpads act as the left and right halves of the PS5 touchpad, and pressing one presses the touchpad.
+Games can send vibration either as simple rumble or as sound to the controller; both work, and sound is turned
+into plain rumble. If a game is started through Steam, turn off Steam Input for it so that the game sees the
+PS5 controller itself.
+
+There are no adaptive triggers, light bar, speaker, microphone or headphone jack. Windows may list the adapter
+as a sound device and switch to it; if game audio goes missing, choose your usual speakers again. This mode
+does not work on a PS5 console, which only accepts licensed controllers.
 
 ## Limits
 

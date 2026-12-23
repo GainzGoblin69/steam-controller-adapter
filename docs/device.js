@@ -1,7 +1,7 @@
 // Talks to the adapter in setup mode over WebUSB (EP0 vendor requests only).
 export const VID = 0xcafe, PID = 0x5c2a;
-export const CFG_VERSION = 1, CFG_SIZE = 104, PROFILE_AT = [8, 56], PROFILE_SIZE = 48;
-export const MODE = { XBOX: 2, SWITCH: 17, SWITCH_BASIC: 5 };
+export const CFG_VERSION = 2, CFG_SIZE = 152, PROFILE_AT = [8, 56, 104], PROFILE_SIZE = 48;
+export const MODE = { XBOX: 2, SWITCH: 17, PS5: 15, SWITCH_BASIC: 5 };
 const BOOTLOADER = 0xb007;
 const R = { INFO: 1, GET: 2, SET: 3, SAVE: 4, STATUS: 5, LIVE: 6, LEAVE: 7, RUMBLE: 8 };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -11,8 +11,10 @@ const F = ['lpadMode', 'rpadMode', 'lpadSens', 'rpadSens', 'lDead', 'rDead', 'tr
            'gyroPitch', 'gyroYaw', 'gyroRoll', 'invert'];
 export function decode(bytes) {
   const b = new Uint8Array(bytes.buffer ? bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) : bytes);
-  if (b.length !== CFG_SIZE || b[0] !== CFG_VERSION) throw new Error('These settings are from a different version.');
-  return { startMode: b[1], p: PROFILE_AT.map(o => {
+  const v1 = b.length === 104 && b[0] === 1;  // 1.0 had no PS5 layout
+  if (!v1 && (b.length !== CFG_SIZE || b[0] !== CFG_VERSION)) throw new Error('These settings are from a different version.');
+  return { startMode: b[1], p: PROFILE_AT.map((o, n) => {
+    if (v1 && n === 2) return defaults().p[2];
     const p = { map: [...b.slice(o, o + 28)] };
     F.forEach((k, i) => p[k] = b[o + 28 + i]);
     return p;
@@ -26,9 +28,9 @@ export function encode(s) {
 }
 export function check(s) {
   const int = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
-  return !!s && int(s.startMode, 0, 2) && Array.isArray(s.p) && s.p.length === 2 && s.p.every(p =>
+  return !!s && int(s.startMode, 0, 3) && Array.isArray(s.p) && s.p.length === 3 && s.p.every(p =>
     p && Array.isArray(p.map) && p.map.length === 28 && p.map.every(v => int(v, 0, 18)) &&
-    int(p.lpadMode, 0, 3) && int(p.rpadMode, 0, 3) && int(p.lpadSens, 10, 200) && int(p.rpadSens, 10, 200) &&
+    int(p.lpadMode, 0, 5) && int(p.rpadMode, 0, 5) && int(p.lpadSens, 10, 200) && int(p.rpadSens, 10, 200) &&
     int(p.lDead, 0, 50) && int(p.rDead, 0, 50) && int(p.trigger, 1, 100) && int(p.rumble, 0, 200) &&
     int(p.gyroPitch, 0, 250) && int(p.gyroYaw, 0, 250) && int(p.gyroRoll, 0, 250) && int(p.invert, 0, 31));
 }
@@ -36,7 +38,8 @@ export function defaults() {
   const map = [1, 2, 3, 4, 5, 6, 7, 8, 11, 12, 9, 10, 13, 14, 15, 16, 17, 18, 4, 2, 3, 1, 0, 12, 0, 0, 0, 0];
   const p = () => ({ map: [...map], lpadMode: 3, rpadMode: 2, lpadSens: 100, rpadSens: 100, lDead: 0, rDead: 0,
     trigger: 16, rumble: 100, gyroPitch: 100, gyroYaw: 100, gyroRoll: 100, invert: 0 });
-  return { startMode: 0, p: [p(), p()] };
+  const ps5 = p(); ps5.lpadMode = ps5.rpadMode = 5; ps5.map[22] = ps5.map[23] = 14;
+  return { startMode: 0, p: [p(), p(), ps5] };
 }
 
 export class Adapter {
@@ -72,6 +75,7 @@ export class Adapter {
       modes: v.getUint32(10, true), firmware: txt(16, 16) };
     return this.info;
   }
+  get outdated() { return this.info.proto === 1 && this.info.cfgVersion < CFG_VERSION; }
   get compatible() { return this.info.proto === 1 && this.info.cfgVersion === CFG_VERSION && this.info.cfgSize === CFG_SIZE; }
   async read() { return decode(await this._in(R.GET, CFG_SIZE)); }
   async save(settings) {

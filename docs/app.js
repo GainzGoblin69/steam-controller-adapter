@@ -1,7 +1,7 @@
 import { Adapter, MODE, decode, encode, check, defaults } from './device.js';
 import { Updater, askUpdater, knownUpdater, sha256 } from './updater.js';
 
-export const APP_VERSION = '1.0.0';
+export const APP_VERSION = '1.1.0';
 const $ = s => document.querySelector(s), main = $('#main'), sheet = $('#sheet');
 const store = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch {} } };
 const clone = o => JSON.parse(JSON.stringify(o)), same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -14,10 +14,12 @@ const SRC_LONG = { 8: 'Left stick press', 9: 'Right stick press', 10: 'Left menu
   20: 'L5, lower left back button', 21: 'R5, lower right back button', 22: 'Left pad press', 23: 'Right pad press', 24: 'Left grip touch', 25: 'Right grip touch' };
 const OUT = [
   ['Off', 'A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'View', 'Menu', 'L3', 'R3', 'Xbox', 'Not used', 'Up', 'Down', 'Left', 'Right'],
-  ['Off', 'B', 'A', 'Y', 'X', 'L', 'R', 'ZL', 'ZR', '−', '+', 'L3', 'R3', 'Home', 'Capture', 'Up', 'Down', 'Left', 'Right']];
+  ['Off', 'B', 'A', 'Y', 'X', 'L', 'R', 'ZL', 'ZR', '−', '+', 'L3', 'R3', 'Home', 'Capture', 'Up', 'Down', 'Left', 'Right'],
+  ['Off', 'Cross', 'Circle', 'Square', 'Triangle', 'L1', 'R1', 'L2', 'R2', 'Create', 'Options', 'L3', 'R3', 'PS', 'Touchpad', 'Up', 'Down', 'Left', 'Right']];
+const SHAPES = { 1: '✕', 2: '○', 3: '□', 4: '△' };  // the full names don't fit on a key
 const OUT_GROUPS = [['Face buttons', [1, 2, 3, 4]], ['Shoulders', [5, 6, 7, 8]], ['D-pad', [15, 16, 17, 18]], ['Sticks and system', [11, 12, 9, 10, 13, 14]], ['', [0]]];
-const PADS = ['Off', 'Left stick', 'Right stick', 'D-pad'];
-const NAMES = ['PC / Xbox', 'Switch 2'];
+const PADS = ['Off', 'Left stick', 'Right stick', 'D-pad', 'The whole touchpad', 'Its half of the touchpad'];
+const NAMES = ['PC as Xbox', 'Switch 2', 'PC as PS5'], SEES = ['your PC', 'the Switch', 'your PC'];
 const INV = { pitch: 1, yaw: 2, roll: 4, ly: 8, ry: 16 };
 
 // ---- state ----
@@ -45,6 +47,9 @@ function render() {
 }
 
 function renderStart() {
+  if (dev) return void (main.innerHTML = `<h2>Update the adapter first</h2>
+  <p>It has firmware ${esc(dev.info.firmware)}, and this version of the app needs ${esc(bundled.version)}. Your settings stay on the adapter.</p>
+  <div class="actions"><button type="button" class="go wide" id="update">Update adapter</button></div>`);
   const ok = 'usb' in navigator;
   main.innerHTML = `
   <h2>Connect the adapter</h2>
@@ -65,18 +70,19 @@ function renderStart() {
   <div class="actions"><button class="wide" id="repair" type="button" ${ok ? '' : 'disabled'}>Install firmware</button></div>`;
 }
 
-const tabs = () => `<div class="tabs" role="group" aria-label="Settings for">${[1, 0].map(i => `<button type="button" data-profile="${i}" aria-pressed="${profile === i}">${NAMES[i]}</button>`).join('')}</div>`;
+const tabs = () => `<div class="tabs" role="group" aria-label="Settings for">${[1, 0, 2].map(i => `<button type="button" data-profile="${i}" aria-pressed="${profile === i}">${NAMES[i]}</button>`).join('')}</div>`;
 const P = () => cur.p[profile];
 function key(i) {
   const o = P().map[i], d = defaults().p[profile].map[i], padUse = (i === 22 && P().lpadMode === 3) || (i === 23 && P().rpadMode === 3);
+  const face = padUse ? 'D-pad' : (profile === 2 && SHAPES[o]) || OUT[profile][o];
   return `<button type="button" class="key ${o !== d ? 'changed' : ''} ${o === 0 && !padUse ? 'off' : ''}" data-key="${i}" aria-label="${esc(SRC_LONG[i] || SRC[i])} acts as ${esc(padUse ? 'D-pad' : OUT[profile][o])}">
-    <small>${esc(SRC[i])}</small><b${(padUse ? 'D-pad' : OUT[profile][o]).length > 3 ? ' class="long"' : ''}>${esc(padUse ? 'D-pad' : OUT[profile][o])}</b></button>`;
+    <small>${esc(SRC[i])}</small><b${face.length > 3 ? ' class="long"' : ''}>${esc(face)}</b></button>`;
 }
 const keys = (...a) => a.map(key).join('');
 function renderButtons() {
   const letters = profile === 1 && P().map[0] === 2 && P().map[1] === 1 && P().map[2] === 4 && P().map[3] === 3;
   main.innerHTML = `${tabs()}
-  <p>Small text is the button on your controller. Large text is what ${profile ? 'the Switch' : 'your PC'} sees. Tap one to change it${dev ? ', or press it on the controller to find it' : ''}.</p>
+  <p>Small text is the button on your controller. Large text is what ${SEES[profile]} sees. Tap one to change it${dev ? ', or press it on the controller to find it' : ''}.</p>
   <div class="sheet">
     <div class="row"><div class="half two">${keys(6, 4)}</div><div class="half two">${keys(5, 7)}</div></div>
     <div class="row"><div class="half cross">${keys(14, 16, 17, 15)}</div><div class="half cross">${keys(3, 2, 1, 0)}</div></div>
@@ -92,7 +98,7 @@ function renderButtons() {
 const slider = (k, t, min, max, unit, help = '', step = 1, extra = '') => `<div class="setting"><div class="top"><label for="${k}"><b>${t}</b></label><output id="o-${k}">${P()[k]}${unit}</output></div>
   ${help ? `<p class="soft small" style="margin:0">${help}</p>` : ''}<input type="range" id="${k}" data-num="${k}" data-unit="${unit}" min="${min}" max="${max}" step="${step}" value="${P()[k]}">${extra}</div>`;
 const flag = (bit, t) => `<label class="check"><input type="checkbox" data-inv="${bit}" ${P().invert & bit ? 'checked' : ''}><span>${t}</span></label>`;
-const pick = (k, t) => `<div class="setting"><label for="${k}"><b>${t}</b></label><select id="${k}" data-num="${k}">${PADS.map((n, i) => `<option value="${i}" ${P()[k] === i ? 'selected' : ''}>${n}</option>`).join('')}</select></div>`;
+const pick = (k, t) => `<div class="setting"><label for="${k}"><b>${t}</b></label><select id="${k}" data-num="${k}">${PADS.map((n, i) => i > 3 && profile !== 2 ? '' : `<option value="${i}" ${P()[k] === i ? 'selected' : ''}>${n}</option>`).join('')}</select></div>`;
 function renderSticks() {
   const pad = (s, S) => pick(s + 'padMode', `${S} pad works as`) + ([1, 2].includes(P()[s + 'padMode']) ? slider(s + 'padSens', `${S} pad speed`, 10, 200, '%', 'Higher needs a shorter slide.', 5) : '');
   main.innerHTML = `${tabs()}
@@ -101,15 +107,15 @@ function renderSticks() {
   ${slider('rDead', 'Right stick deadzone', 0, 50, '%')}
   ${flag(INV.ly, 'Flip left stick up and down')}${flag(INV.ry, 'Flip right stick up and down')}
   <h2>Trackpads</h2>${pad('l', 'Left')}${pad('r', 'Right')}
-  <p class="soft small">As a D-pad, press near an edge. As a stick, slide from wherever your thumb lands.</p>
+  <p class="soft small">As a D-pad, press near an edge. As a stick, slide from wherever your thumb lands.${profile === 2 ? ' As half of the touchpad, the left pad is its left side and the right pad is its right side.' : ''}</p>
   <h2>Triggers and rumble</h2>
-  ${slider('trigger', 'Trigger press point', 1, 100, '%', profile ? 'How far to pull before ZL or ZR counts.' : 'Only used for a trigger set to act as a normal button.')}
+  ${slider('trigger', 'Trigger press point', 1, 100, '%', profile === 1 ? 'How far to pull before ZL or ZR counts.' : 'Only used for a trigger set to act as a normal button.')}
   ${slider('rumble', 'Rumble strength', 0, 200, '%', '', 5)}
   <div class="actions"><button type="button" id="buzz" ${dev ? '' : 'disabled'}>Test rumble</button></div>`;
 }
 function renderMotion() {
   main.innerHTML = `${tabs()}${profile === 0
-    ? `<h2>Motion is for Switch 2</h2><p>In PC mode the adapter acts as an Xbox controller, which has no motion sensor. Choose Switch 2 above to adjust motion.</p>`
+    ? `<h2>Xbox controllers have no motion</h2><p>Choose Switch 2 or PC as PS5 above to adjust motion.</p>`
     : `<p>If the camera moves too far when you turn the controller, lower the matching speed. If it moves the wrong way, reverse it.</p>
     ${slider('gyroYaw', 'Turning left and right', 0, 250, '%', '', 5, flag(INV.yaw, 'Reverse left and right'))}
     ${slider('gyroPitch', 'Tilting up and down', 0, 250, '%', '', 5, flag(INV.pitch, 'Reverse up and down'))}
@@ -122,9 +128,10 @@ function renderAdapter() {
   main.innerHTML = `
   <h2>Finish and play</h2>
   <p>Saves your changes and sets which system the adapter is ready for. Then unplug it from this phone and plug it in there.</p>
-  <div class="actions pair"><button type="button" class="go" data-leave="${MODE.SWITCH}" ${dev ? '' : 'disabled'}>Use with Switch 2</button><button type="button" class="go" data-leave="${MODE.XBOX}" ${dev ? '' : 'disabled'}>Use with PC</button></div>
-  <p class="soft small">While playing, hold all four back buttons with Y for Switch 2, X for PC, or A for this setup.</p>
-  <div class="setting"><label for="start"><b>When it gets power, start as</b></label><select id="start">${['Whatever was used last', 'PC / Xbox', 'Switch 2'].map((t, i) => `<option value="${i}" ${cur.startMode === i ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
+  <div class="actions">${[[MODE.SWITCH, 'Use with Switch 2'], [MODE.XBOX, 'Use with PC as Xbox'], [MODE.PS5, 'Use with PC as PS5']].map(([m, t]) => `<button type="button" class="go" data-leave="${m}" ${dev ? '' : 'disabled'}>${t}</button>`).join('')}</div>
+  <p class="soft small">While playing, hold all four back buttons with Y for Switch 2, X for Xbox, B for PS5, or A for this setup.</p>
+  <p class="soft small">Pick PS5 for PC games that support a PS5 controller, and Xbox for the rest. If you launch a game through Steam, turn off Steam Input for it so the game sees the PS5 controller itself.</p>
+  <div class="setting"><label for="start"><b>When it gets power, start as</b></label><select id="start">${['Whatever was used last', 'PC as Xbox', 'Switch 2', 'PC as PS5'].map((t, i) => `<option value="${i}" ${cur.startMode === i ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
   <h2>Updates</h2>
   <p id="fwline">${fw ? `The adapter has firmware ${esc(fw)}. ` : ''}${newer ? `<b>Version ${esc(bundled.version)} is ready to install.</b>` : fw && bundled ? 'That is the newest version this app has.' : ''}</p>
   <div class="actions"><button type="button" id="update" ${dev && bundled ? '' : 'disabled'} class="${newer ? 'go' : ''}">${newer ? 'Update adapter' : 'Reinstall firmware'}</button>
@@ -170,6 +177,7 @@ async function poll(d) {
 async function connect(a) {
   try {
     await a.open();
+    if (a.outdated && bundled) { dev = a; demo = false; cur = saved = live = null; return render(); }
     if (!a.compatible) { await a.close(); throw new Error('This adapter has firmware for a different version of the app. Use Install firmware below to match them.'); }
     saved = await a.read(); cur = clone(saved); dev = a; demo = false; live = null;
     render(); poll(a);
@@ -313,7 +321,7 @@ document.addEventListener('click', async e => {
   if (d.view) { view = d.view; render(); scrollTo(0, 0); }
   else if (d.profile) { profile = +d.profile; store.set('profile', profile); render(); }
   else if (d.key) chooseOutput(+d.key);
-  else if (d.leave) { if (!(await saveNow())) return; const m = +d.leave; busy = true; await dev.leave(m).catch(() => {}); await dev.close(); dev = null; cur = saved = null; busy = false; render(); toast(`Ready for ${m === MODE.XBOX ? 'your PC' : 'Switch 2'}. You can unplug it now.`); }
+  else if (d.leave) { if (!(await saveNow())) return; const m = +d.leave; busy = true; await dev.leave(m).catch(() => {}); await dev.close(); dev = null; cur = saved = null; busy = false; render(); toast(`Ready for ${m === MODE.SWITCH ? 'Switch 2' : 'your PC'}. You can unplug it now.`); }
   else switch (t.id) {
     case 'connect': try { await reconnect(await Adapter.ask()); } catch (x) { if (x?.name !== 'NotFoundError') $('#err').textContent = explain(x); else $('#err').textContent = 'No adapter was chosen. If the list was empty, check that its light is blue-green and the cable carries data.'; } break;
     case 'status': if (demo) { if (!keep) { cur = saved = null; demo = false; } else { demo = false; cur = saved = null; } render(); } break;
@@ -341,7 +349,7 @@ document.addEventListener('change', async e => {
   else if (t.id === 'letters') edit(p => { const m = t.checked ? [2, 1, 4, 3] : [1, 2, 3, 4]; m.forEach((v, i) => p.map[i] = v); });
   else if (t.id === 'start') edit((p, c) => c.startMode = +t.value);
   else if (t.id === 'file' && t.files[0]) {
-    try { const j = JSON.parse(await t.files[0].text()); const s = j?.settings; if (j?.app !== 'steam-controller-adapter' || !check(s)) throw 0; cur = decode(encode(s)); render(); toast('Backup loaded. Save to put it on the adapter.'); }
+    try { const j = JSON.parse(await t.files[0].text()); const s = j?.settings; if (s?.p?.length === 2) s.p.push(defaults().p[2]); if (j?.app !== 'steam-controller-adapter' || !check(s)) throw 0; cur = decode(encode(s)); render(); toast('Backup loaded. Save to put it on the adapter.'); }
     catch { toast('That file is not a backup from this app.'); }
     t.value = '';
   }

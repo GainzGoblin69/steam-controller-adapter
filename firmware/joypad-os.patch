@@ -1,5 +1,5 @@
 diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
-index 453e6ff3..3473caa7 100644
+index 453e6ff3..3f42069b 100644
 --- a/src/CMakeLists.txt
 +++ b/src/CMakeLists.txt
 @@ -1306,6 +1306,8 @@ pico_enable_stdio_uart(joypad_usb_feather_rp2040 1)
@@ -11,7 +11,7 @@ index 453e6ff3..3473caa7 100644
      CONFIG_USB=1
      PICO_DEFAULT_PIO_USB_DP_PIN=16
      PICO_DEFAULT_PIO_USB_VBUSEN_PIN=18
-@@ -1325,21 +1327,16 @@ target_compile_definitions(joypad_usb_feather_rp2040_usb_host PRIVATE
+@@ -1325,21 +1327,17 @@ target_compile_definitions(joypad_usb_feather_rp2040_usb_host PRIVATE
      # OLED FeatherWing 128x64 (SH1107) over I2C on STEMMA QT.
      # No MAX3421E here, so all three buttons (A=D9/GPIO9, B=D6/GPIO8,
      # C=D5/GPIO7) are free.
@@ -29,6 +29,7 @@ index 453e6ff3..3473caa7 100644
 +    ${CMAKE_CURRENT_SOURCE_DIR}/usb/usbd/modes/switch_pro_mode.c
 +    ${CMAKE_CURRENT_SOURCE_DIR}/usb/usbd/modes/switch_pro_proto.c
 +    ${CMAKE_CURRENT_SOURCE_DIR}/usb/usbd/modes/setup_mode.c
++    ${CMAKE_CURRENT_SOURCE_DIR}/usb/usbd/modes/ps5_pc_mode.c
 +    ${CMAKE_CURRENT_SOURCE_DIR}/apps/usb2usb/sc2_cfg.c
 +    ${CMAKE_CURRENT_SOURCE_DIR}/apps/usb2usb/sc2_cfg_flash.c
 +    ${CMAKE_CURRENT_SOURCE_DIR}/usb/usbh/hid/devices/vendors/valve/sc2_map.c
@@ -39,7 +40,7 @@ index 453e6ff3..3473caa7 100644
      ${CMAKE_CURRENT_SOURCE_DIR}/core/services/display/display.c
      ${CMAKE_CURRENT_SOURCE_DIR}/core/services/display/display_i2c.c
      ${CMAKE_CURRENT_SOURCE_DIR}/core/services/display/joy_anim.c
-@@ -1353,7 +1350,6 @@ target_include_directories(joypad_usb_feather_rp2040_usb_host PUBLIC
+@@ -1353,7 +1351,6 @@ target_include_directories(joypad_usb_feather_rp2040_usb_host PUBLIC
  )
  target_link_libraries(joypad_usb_feather_rp2040_usb_host PRIVATE ${COMMON_LIBRARIES} tinyusb_device tinyusb_pico_pio_usb hardware_i2c pico_i2c_slave)
  joypad_target_common(joypad_usb_feather_rp2040_usb_host)
@@ -117,8 +118,32 @@ index 66d03b8b..6c2206cc 100644
      // Freeze output only while a live remap is being entered; rapid-fire set mode
      // stays live so you feel each rate as you cycle it.
      if (runtime_profile_is_mapping()) return;
+diff --git a/src/usb/usbd/modes/dualsense_mode.c b/src/usb/usbd/modes/dualsense_mode.c
+index 0e330a11..2d24f6a5 100644
+--- a/src/usb/usbd/modes/dualsense_mode.c
++++ b/src/usb/usbd/modes/dualsense_mode.c
+@@ -144,14 +144,15 @@ static bool ds5_mode_send_report(uint8_t player_index,
+         }
+     }
+ 
+-    // Battery/status at data offset 53 (past sony_ds5_report_t). Low nibble =
+-    // level/10 (0-10), bit 4 = charging.
++    // Power at report byte 53: low nibble = level/10 (0-10), high nibble 1 = charging,
++    // 2 = full. Byte 54: connection, bit 3 = USB. (Offsets as read by SDL and Linux.)
+     if (event->battery_level > 0) {
+         uint8_t lvl = event->battery_level / 10; if (lvl > 10) lvl = 10;
+-        ds5_report_buffer[54] = lvl | (event->battery_charging ? 0x10 : 0x00);
++        ds5_report_buffer[53] = lvl | (event->battery_charging ? 0x10 : 0x00);
+     } else {
+-        ds5_report_buffer[54] = 0x0A | 0x10;  // full + charging fallback
++        ds5_report_buffer[53] = 0x0A | 0x20;  // unknown: report full
+     }
++    ds5_report_buffer[54] = 0x08;
+ 
+     return tud_hid_report(0x01, &ds5_report_buffer[1], 63);
+ }
 diff --git a/src/usb/usbd/usbd.c b/src/usb/usbd/usbd.c
-index 27df7636..86b556f6 100644
+index 27df7636..b7229a17 100644
 --- a/src/usb/usbd/usbd.c
 +++ b/src/usb/usbd/usbd.c
 @@ -53,6 +53,10 @@
@@ -141,7 +166,7 @@ index 27df7636..86b556f6 100644
  };
  
  // ============================================================================
-@@ -153,6 +159,10 @@ void usbd_register_modes(void)
+@@ -153,10 +159,18 @@ void usbd_register_modes(void)
      usbd_modes[USB_OUTPUT_MODE_XINPUT] = &xinput_mode;
  #endif
      usbd_modes[USB_OUTPUT_MODE_SWITCH] = &switch_mode;
@@ -152,7 +177,15 @@ index 27df7636..86b556f6 100644
      usbd_modes[USB_OUTPUT_MODE_PS3] = &ps3_mode;
      usbd_modes[USB_OUTPUT_MODE_PSCLASSIC] = &psclassic_mode;
      usbd_modes[USB_OUTPUT_MODE_PS4] = &ps4_mode;
-@@ -372,6 +382,10 @@ bool usbd_set_mode(usb_output_mode_t mode)
++#ifdef CONFIG_SC2_SWITCHER
++    usbd_modes[USB_OUTPUT_MODE_DUALSENSE] = &ps5_pc_mode;
++#else
+     usbd_modes[USB_OUTPUT_MODE_DUALSENSE] = &dualsense_mode;
++#endif
+     usbd_modes[USB_OUTPUT_MODE_PS5] = &p5general_mode;
+     usbd_modes[USB_OUTPUT_MODE_XBOX_ORIGINAL] = &xid_mode;
+     usbd_modes[USB_OUTPUT_MODE_XBONE] = &xbone_mode;
+@@ -372,6 +386,10 @@ bool usbd_set_mode(usb_output_mode_t mode)
          mode != USB_OUTPUT_MODE_DUALSENSE &&
          mode != USB_OUTPUT_MODE_PS5 &&
          mode != USB_OUTPUT_MODE_SWITCH &&
@@ -163,12 +196,14 @@ index 27df7636..86b556f6 100644
          mode != USB_OUTPUT_MODE_PSCLASSIC &&
          mode != USB_OUTPUT_MODE_XBONE &&
          mode != USB_OUTPUT_MODE_XAC &&
-@@ -478,8 +492,16 @@ void usbd_get_mode_color(usb_output_mode_t mode, uint8_t *r, uint8_t *g, uint8_t
+@@ -478,8 +496,18 @@ void usbd_get_mode_color(usb_output_mode_t mode, uint8_t *r, uint8_t *g, uint8_t
              *r = 0; *g = 0; *b = 40; break;      // dim blue
          case USB_OUTPUT_MODE_PS4:
              *r = 0; *g = 0; *b = 80; break;      // bright blue
 +        case USB_OUTPUT_MODE_SWITCH_PRO:
 +            *r = 64; *g = 0; *b = 0; break;      // red
++        case USB_OUTPUT_MODE_DUALSENSE:
++            *r = 0; *g = 0; *b = 80; break;      // blue
 +        case USB_OUTPUT_MODE_SETUP:
 +            *r = 0; *g = 40; *b = 64; break;     // cyan
          case USB_OUTPUT_MODE_SWITCH:
@@ -180,18 +215,19 @@ index 27df7636..86b556f6 100644
          case USB_OUTPUT_MODE_KEYBOARD_MOUSE:
              *r = 64; *g = 64; *b = 0; break;     // yellow
          case USB_OUTPUT_MODE_PCEMINI:
-@@ -501,6 +523,10 @@ usb_output_mode_t usbd_get_next_mode(void)
+@@ -501,6 +529,11 @@ usb_output_mode_t usbd_get_next_mode(void)
  #ifdef CONFIG_NGC
      // GameCube config mode: CDC-only, no mode cycling
      return USB_OUTPUT_MODE_CDC;
 +#elif defined(CONFIG_SC2_SWITCHER)
-+    // Two-way toggle: Xbox (PC) <-> Switch Pro. Anything else goes to Xbox.
-+    return output_mode == USB_OUTPUT_MODE_XINPUT ? USB_OUTPUT_MODE_SWITCH_PRO
-+                                                 : USB_OUTPUT_MODE_XINPUT;
++    // Xbox -> Switch Pro -> PS5 -> Xbox. Anything else goes to Xbox.
++    return output_mode == USB_OUTPUT_MODE_XINPUT     ? USB_OUTPUT_MODE_SWITCH_PRO
++         : output_mode == USB_OUTPUT_MODE_SWITCH_PRO ? USB_OUTPUT_MODE_DUALSENSE
++                                                     : USB_OUTPUT_MODE_XINPUT;
  #else
      // Cycle through common modes: SInput → XInput → PS3 → PS4 → Switch → KB/Mouse → SInput
      // (Skip less common: DInput, PS Classic, Xbox Original, Xbox One, XAC)
-@@ -527,6 +553,10 @@ bool usbd_reset_to_hid(void)
+@@ -527,6 +560,10 @@ bool usbd_reset_to_hid(void)
  #ifdef CONFIG_NGC
      return false;  // GameCube config mode: no mode reset
  #else
@@ -202,7 +238,7 @@ index 27df7636..86b556f6 100644
      // Reset to SInput (the new default, replacing DInput)
      if (output_mode != USB_OUTPUT_MODE_SINPUT) {
          usbd_set_mode(USB_OUTPUT_MODE_SINPUT);
-@@ -620,6 +650,10 @@ void usbd_init(void)
+@@ -620,6 +657,10 @@ void usbd_init(void)
                  settings->usb_output_mode == USB_OUTPUT_MODE_DUALSENSE ||
                  settings->usb_output_mode == USB_OUTPUT_MODE_PS5 ||
                  settings->usb_output_mode == USB_OUTPUT_MODE_SWITCH ||
@@ -213,7 +249,7 @@ index 27df7636..86b556f6 100644
                  settings->usb_output_mode == USB_OUTPUT_MODE_PSCLASSIC ||
                  settings->usb_output_mode == USB_OUTPUT_MODE_XBONE ||
                  settings->usb_output_mode == USB_OUTPUT_MODE_XAC ||
-@@ -645,6 +679,15 @@ void usbd_init(void)
+@@ -645,6 +686,16 @@ void usbd_init(void)
          printf("[usbd] No valid flash settings, using defaults\n");
      }
  
@@ -224,12 +260,13 @@ index 27df7636..86b556f6 100644
 +    if (!watchdog_caused_reboot() && output_mode != USB_OUTPUT_MODE_SETUP) {
 +        if (sc2_cfg.start_mode == START_XBOX)   output_mode = USB_OUTPUT_MODE_XINPUT;
 +        if (sc2_cfg.start_mode == START_SWITCH) output_mode = USB_OUTPUT_MODE_SWITCH_PRO;
++        if (sc2_cfg.start_mode == START_PS5)    output_mode = USB_OUTPUT_MODE_DUALSENSE;
 +    }
 +#endif
  #ifdef CONFIG_NGC
      // GameCube config mode: always force CDC-only (ignore flash-saved mode)
      output_mode = USB_OUTPUT_MODE_CDC;
-@@ -693,6 +736,15 @@ void usbd_init(void)
+@@ -693,6 +744,15 @@ void usbd_init(void)
              }
              break;
  
@@ -245,7 +282,7 @@ index 27df7636..86b556f6 100644
          case USB_OUTPUT_MODE_PS3:
              // PS3 mode: delegate to mode interface
              if (usbd_modes[USB_OUTPUT_MODE_PS3] && usbd_modes[USB_OUTPUT_MODE_PS3]->init) {
-@@ -912,6 +964,18 @@ void usbd_task(void)
+@@ -912,6 +972,18 @@ void usbd_task(void)
              break;
          }
  
@@ -264,7 +301,7 @@ index 27df7636..86b556f6 100644
          case USB_OUTPUT_MODE_PS3: {
              // PS3 mode: delegate to mode interface (no CDC — authentic DS3)
              const usbd_mode_t* mode = usbd_modes[USB_OUTPUT_MODE_PS3];
-@@ -1490,6 +1554,17 @@ bool usbd_send_report(uint8_t player_index)
+@@ -1490,6 +1562,17 @@ bool usbd_send_report(uint8_t player_index)
  #endif
          case USB_OUTPUT_MODE_SWITCH:
              return usbd_send_switch_report(player_index);
@@ -282,7 +319,7 @@ index 27df7636..86b556f6 100644
          case USB_OUTPUT_MODE_PS3:
              return usbd_send_ps3_report(player_index);
          case USB_OUTPUT_MODE_PSCLASSIC:
-@@ -1627,6 +1702,11 @@ static bool usbd_get_feedback(output_feedback_t* fb)
+@@ -1627,6 +1710,11 @@ static bool usbd_get_feedback(output_feedback_t* fb)
          }
  #endif
  
@@ -294,7 +331,7 @@ index 27df7636..86b556f6 100644
          case USB_OUTPUT_MODE_PS3: {
              // PS3: delegate to mode interface
              const usbd_mode_t* mode = usbd_modes[USB_OUTPUT_MODE_PS3];
-@@ -1825,6 +1905,12 @@ uint8_t const *tud_descriptor_device_cb(void)
+@@ -1825,6 +1913,12 @@ uint8_t const *tud_descriptor_device_cb(void)
              return (uint8_t const *)&xinput_device_descriptor;
          case USB_OUTPUT_MODE_SWITCH:
              return (uint8_t const *)&switch_device_descriptor;
@@ -307,7 +344,7 @@ index 27df7636..86b556f6 100644
          case USB_OUTPUT_MODE_PS3:
              return (uint8_t const *)&ps3_device_descriptor;
          case USB_OUTPUT_MODE_PSCLASSIC:
-@@ -2008,6 +2094,12 @@ uint8_t const *tud_descriptor_configuration_cb(uint8_t index)
+@@ -2008,6 +2102,12 @@ uint8_t const *tud_descriptor_configuration_cb(uint8_t index)
              return xinput_config_descriptor;
          case USB_OUTPUT_MODE_SWITCH:
              return switch_config_descriptor;
@@ -320,7 +357,19 @@ index 27df7636..86b556f6 100644
          case USB_OUTPUT_MODE_PS3:
              return ps3_config_descriptor;
          case USB_OUTPUT_MODE_PSCLASSIC:
-@@ -2079,6 +2171,13 @@ uint8_t const *tud_descriptor_other_speed_configuration_cb(uint8_t index)
+@@ -2017,7 +2117,11 @@ uint8_t const *tud_descriptor_configuration_cb(uint8_t index)
+         case USB_OUTPUT_MODE_PS4:
+             return ps4_config_descriptor;
+         case USB_OUTPUT_MODE_DUALSENSE:
++#ifdef CONFIG_SC2_SWITCHER
++            return ps5_pc_mode.get_config_descriptor();
++#else
+             return ds5_config_descriptor;
++#endif
+         case USB_OUTPUT_MODE_PS5:
+             return p5general_config_descriptor;
+         case USB_OUTPUT_MODE_XBONE:
+@@ -2079,6 +2183,13 @@ uint8_t const *tud_descriptor_other_speed_configuration_cb(uint8_t index)
  }
  #endif
  
@@ -334,7 +383,7 @@ index 27df7636..86b556f6 100644
  // ============================================================================
  // STRING DESCRIPTORS
  // ============================================================================
-@@ -2197,6 +2296,10 @@ uint16_t const *tud_descriptor_string_cb(uint8_t index, uint16_t langid)
+@@ -2197,6 +2308,10 @@ uint16_t const *tud_descriptor_string_cb(uint8_t index, uint16_t langid)
                  str = XINPUT_MANUFACTURER;
              } else if (output_mode == USB_OUTPUT_MODE_SWITCH) {
                  str = SWITCH_MANUFACTURER;
@@ -345,7 +394,7 @@ index 27df7636..86b556f6 100644
              } else if (output_mode == USB_OUTPUT_MODE_PS3) {
                  str = PS3_MANUFACTURER;
              } else if (output_mode == USB_OUTPUT_MODE_PSCLASSIC) {
-@@ -2232,6 +2335,10 @@ uint16_t const *tud_descriptor_string_cb(uint8_t index, uint16_t langid)
+@@ -2232,6 +2347,10 @@ uint16_t const *tud_descriptor_string_cb(uint8_t index, uint16_t langid)
                  str = XINPUT_PRODUCT;
              } else if (output_mode == USB_OUTPUT_MODE_SWITCH) {
                  str = SWITCH_PRODUCT;
@@ -356,7 +405,7 @@ index 27df7636..86b556f6 100644
              } else if (output_mode == USB_OUTPUT_MODE_PS3) {
                  str = PS3_PRODUCT;
              } else if (output_mode == USB_OUTPUT_MODE_PSCLASSIC) {
-@@ -2301,6 +2408,11 @@ uint8_t const *tud_hid_descriptor_report_cb(uint8_t itf)
+@@ -2301,6 +2420,11 @@ uint8_t const *tud_hid_descriptor_report_cb(uint8_t itf)
      if (output_mode == USB_OUTPUT_MODE_SWITCH) {
          return switch_report_descriptor;
      }
@@ -368,7 +417,7 @@ index 27df7636..86b556f6 100644
      if (output_mode == USB_OUTPUT_MODE_PS3) {
          return ps3_report_descriptor;
      }
-@@ -2346,6 +2458,8 @@ uint16_t tud_hid_get_report_cb(uint8_t itf, uint8_t report_id, hid_report_type_t
+@@ -2346,6 +2470,8 @@ uint16_t tud_hid_get_report_cb(uint8_t itf, uint8_t report_id, hid_report_type_t
          return 0;
      }
  
@@ -377,7 +426,7 @@ index 27df7636..86b556f6 100644
      // PS3 feature reports: delegate to mode interface
      if (output_mode == USB_OUTPUT_MODE_PS3) {
          const usbd_mode_t* mode = usbd_modes[USB_OUTPUT_MODE_PS3];
-@@ -2428,6 +2542,15 @@ void tud_hid_set_report_cb(uint8_t itf, uint8_t report_id, hid_report_type_t rep
+@@ -2428,6 +2554,15 @@ void tud_hid_set_report_cb(uint8_t itf, uint8_t report_id, hid_report_type_t rep
          return;
      }
  
@@ -393,7 +442,7 @@ index 27df7636..86b556f6 100644
      // PS3 output/feature reports: delegate to mode interface
      if (output_mode == USB_OUTPUT_MODE_PS3) {
          const usbd_mode_t* mode = usbd_modes[USB_OUTPUT_MODE_PS3];
-@@ -2521,6 +2644,12 @@ usbd_class_driver_t const* usbd_app_driver_get_cb(uint8_t* driver_count)
+@@ -2521,6 +2656,15 @@ usbd_class_driver_t const* usbd_app_driver_get_cb(uint8_t* driver_count)
              return tud_xinput_class_driver();
  #endif
  
@@ -401,12 +450,15 @@ index 27df7636..86b556f6 100644
 +        case USB_OUTPUT_MODE_SETUP:
 +            *driver_count = 1;
 +            return setup_mode.get_class_driver();
++        case USB_OUTPUT_MODE_DUALSENSE:
++            *driver_count = 1;
++            return ps5_pc_mode.get_class_driver();
 +#endif
 +
          case USB_OUTPUT_MODE_XBONE: {
              const usbd_mode_t* mode = usbd_modes[USB_OUTPUT_MODE_XBONE];
              if (mode && mode->get_class_driver) {
-@@ -2554,6 +2683,9 @@ usbd_class_driver_t const* usbd_app_driver_get_cb(uint8_t* driver_count)
+@@ -2554,6 +2698,9 @@ usbd_class_driver_t const* usbd_app_driver_get_cb(uint8_t* driver_count)
  bool tud_vendor_control_xfer_cb(uint8_t rhport, uint8_t stage,
                                   tusb_control_request_t const* request)
  {
@@ -430,15 +482,16 @@ index 9114f75c..5a43e46b 100644
  } usb_output_mode_t;
  
 diff --git a/src/usb/usbd/usbd_mode.h b/src/usb/usbd/usbd_mode.h
-index 38ba9c05..fc2bd24b 100644
+index 38ba9c05..db62453b 100644
 --- a/src/usb/usbd/usbd_mode.h
 +++ b/src/usb/usbd/usbd_mode.h
-@@ -123,6 +123,10 @@ extern const usbd_mode_t sinput_mode;
+@@ -123,6 +123,11 @@ extern const usbd_mode_t sinput_mode;
  extern const usbd_mode_t xinput_mode;
  #endif
  extern const usbd_mode_t switch_mode;
 +extern const usbd_mode_t switch_pro_mode;
 +extern const usbd_mode_t setup_mode;
++extern const usbd_mode_t ps5_pc_mode;
 +const uint8_t* setup_mode_bos(void);
 +bool setup_mode_control(uint8_t rhport, uint8_t stage, tusb_control_request_t const* r);
  extern const usbd_mode_t ps3_mode;
