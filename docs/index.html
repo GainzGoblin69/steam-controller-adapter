@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Controller Adapter</title>
+<meta name="description" content="Settings for the Steam Controller adapter for Switch 2 and PC.">
+<meta name="theme-color" content="#d6dfe2" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#142228" media="(prefers-color-scheme: dark)">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Controller Adapter</h1>
+  <button id="status" type="button"><i></i><span>Not connected</span></button>
+</header>
+<main id="main"></main>
+<footer>
+<div id="savebar" hidden>
+  <p>Changes not on the adapter yet</p>
+  <button id="undo" type="button">Undo</button>
+  <button id="save" type="button" class="go">Save</button>
+</div>
+<nav id="nav" hidden></nav>
+</footer>
+<dialog id="sheet"></dialog>
+<div id="toast" role="status" aria-live="polite"></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>
