@@ -32,8 +32,8 @@ Plug the controller's puck into the Feather, and the Feather into the Switch 2 d
 | Y | red | Switch |
 | X | green | PC as Xbox controller |
 | B | blue | PC as PS5 controller |
-| D-pad up | white | Steam Controller, for use with Steam |
-| A | blue-green | Setup, for the app |
+| A | white | Steam Controller, for use with Steam |
+| D-pad up | blue-green | Setup, for the app |
 
 Don't hold the four back buttons with the Steam button: that is the controller's own Backpack mode, which turns it off.
 Hold the same buttons again to wake it.

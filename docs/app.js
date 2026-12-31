@@ -1,7 +1,7 @@
 import { Adapter, MODE, decode, encode, check, defaults } from './device.js';
 import { Updater, askUpdater, knownUpdater, sha256, soon } from './updater.js';
 
-export const APP_VERSION = '1.2.1';
+export const APP_VERSION = '1.2.2';
 const $ = s => document.querySelector(s), main = $('#main'), sheet = $('#sheet');
 const store = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch {} } };
 const clone = o => JSON.parse(JSON.stringify(o)), same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -55,7 +55,7 @@ function renderStart() {
   <h2>Connect the adapter</h2>
   ${ok ? '' : `<p class="error">This browser can't talk to USB devices. Open this page in Chrome on Android, or Chrome or Edge on a computer.</p>`}
   <ol>
-    <li>On the controller, hold <b>all four back buttons and A</b> for a second. The adapter's light turns blue-green.</li>
+    <li>On the controller, hold <b>all four back buttons and D-pad up</b> for a second. The adapter's light turns blue-green.</li>
     <li>Unplug the adapter from your Switch 2 or PC and plug it into this phone.</li>
     <li>Tap Connect and choose <b>Controller Adapter Setup</b>.</li>
   </ol>
@@ -129,7 +129,7 @@ function renderAdapter() {
   <h2>Finish and play</h2>
   <p>Saves your changes and sets which system the adapter is ready for. Then unplug it from this phone and plug it in there.</p>
   <div class="actions">${[[MODE.SWITCH, 'Use with Switch 2'], [MODE.XBOX, 'Use with PC as Xbox'], [MODE.PS5, 'Use with PC as PS5'], [MODE.STEAM, 'Use with Steam']].filter(([m]) => !dev || dev.can(m)).map(([m, t]) => `<button type="button" class="go" data-leave="${m}" ${dev ? '' : 'disabled'}>${t}</button>`).join('')}</div>
-  <p class="soft small">While playing, hold all four back buttons with Y for Switch 2, X for Xbox, B for PS5, D-pad up for Steam, or A for this setup.</p>
+  <p class="soft small">While playing, hold all four back buttons with Y for Switch 2, X for Xbox, B for PS5, A for Steam, or D-pad up for this setup.</p>
   <p class="soft small">Pick PS5 for PC games that support a PS5 controller, and Xbox for the rest. If you launch a game through Steam, turn off Steam Input for it so the game sees the PS5 controller itself.</p>
   <p class="soft small">Use with Steam passes your controller through untouched. Steam's own settings apply there, not the ones in this app.</p>
   <div class="setting"><label for="start"><b>When it gets power, start as</b></label><select id="start">${['Whatever was used last', 'PC as Xbox', 'Switch 2', 'PC as PS5', 'Steam'].map((t, i) => i === 4 && dev && !dev.can(MODE.STEAM) ? '' : `<option value="${i}" ${cur.startMode === i ? 'selected' : ''}>${t}</option>`).join('')}</select></div>

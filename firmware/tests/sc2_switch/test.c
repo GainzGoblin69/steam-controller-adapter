@@ -115,7 +115,7 @@ int main(void){
  S->rpad_mode=PAD_DPAD;r=z;r.b=0x600000;r.rpx=-20000;feed(0x45,r);CHECK(ev.buttons==JP_BUTTON_DL,"rpad dpad %x",ev.buttons);feed(0x45,z);r.rpx=0;feed(0x45,r);CHECK(ev.buttons==JP_BUTTON_R3,"centre press = its button %x",ev.buttons);
  S->lpad_mode=PAD_LEFT_STICK;S->lpad_sens=50;r=z;r.b=0x2000000;feed(0x45,r);r.lpx=20000;feed(0x45,r);CHECK(abs(ev.analog[0]-128-63)<3,"half sens %d",ev.analog[0]);feed(0x45,z);
  CHECK(sc2_map_rumble(200,MODE)==200,"rumble 100");S->rumble=200;CHECK(sc2_map_rumble(200,MODE)==255,"rumble clamp");S->rumble=0;CHECK(!sc2_map_rumble(200,MODE),"rumble off");
- r=z;r.b=P4|1;feed(0x45,r);T+=700;feed(0x45,r);CHECK(sc2_map_take_mode_request()==USB_OUTPUT_MODE_SETUP,"-> setup");feed(0x45,z);
+ r=z;r.b=P4|0x2000;feed(0x45,r);T+=700;feed(0x45,r);CHECK(sc2_map_take_mode_request()==USB_OUTPUT_MODE_SETUP,"-> setup");feed(0x45,z);
  MODE=USB_OUTPUT_MODE_SETUP;r=z;r.b=8;feed(0x45,r);CHECK(sc2_live.pressed==(1u<<SRC_Y)&&(sc2_live.flags&1),"live view");r.b=P4|8;feed(0x45,r);T+=700;feed(0x45,r);CHECK(sc2_map_take_mode_request()==USB_OUTPUT_MODE_SWITCH_PRO,"leave setup");
  sc2_cfg_t bad=sc2_cfg;bad.p[1].map[3]=99;CHECK(!sc2_cfg_valid(&bad),"bad map rejected");bad=sc2_cfg;bad.version=9;CHECK(!sc2_cfg_valid(&bad),"bad version rejected");
  // ---- PS5 layout ----
@@ -133,7 +133,7 @@ int main(void){
  S->map[SRC_L4]=OUT_BOTTOM;sc2_cfg.p[PROFILE_SWITCH].map[SRC_L4]=OUT_TOP;S->gyro_yaw=50;feed(0x45,z);
  for(int i=0;i<32;i++){r=z;r.b=1u<<i;r.g[2]=2000;feed(0x45,r);if(sc2_live.pressed==1u<<SRC_L4)break;}CHECK(ev.buttons==JP_BUTTON_B1,"back button remap %x",ev.buttons);CHECK(ev.gyro[1]==1000,"gyro speed %d",ev.gyro[1]);
  feed(0x45,z);MODE=USB_OUTPUT_MODE_XINPUT;r=z;r.b=P4|2;feed(0x45,r);T+=700;feed(0x45,r);CHECK(sc2_map_take_mode_request()==USB_OUTPUT_MODE_DUALSENSE,"-> PS5");feed(0x45,z);
- r=z;r.b=P4|0x10000;feed(0x45,r);T+=700;feed(0x45,r);CHECK(sc2_map_take_mode_request()==-1,"Steam button left alone");feed(0x45,z);r.b=P4|0x2000;feed(0x45,r);T+=700;feed(0x45,r);CHECK(sc2_map_take_mode_request()==USB_OUTPUT_MODE_STEAM,"-> Steam");feed(0x45,z);
+ r=z;r.b=P4|0x10000;feed(0x45,r);T+=700;feed(0x45,r);CHECK(sc2_map_take_mode_request()==-1,"Steam button left alone");feed(0x45,z);r.b=P4|1;feed(0x45,r);T+=700;feed(0x45,r);CHECK(sc2_map_take_mode_request()==USB_OUTPUT_MODE_STEAM,"-> Steam");feed(0x45,z);
  {int n=nev;MODE=USB_OUTPUT_MODE_STEAM;r=z;r.b=1;feed(0x45,r);CHECK(nev==n&&nsteam,"Steam mode bypasses the mapper");r.b=P4|4;feed(0x45,r);T+=700;feed(0x45,r);CHECK(sc2_map_take_mode_request()==USB_OUTPUT_MODE_XINPUT,"leaves Steam mode");feed(0x45,z);MODE=USB_OUTPUT_MODE_XINPUT;}
  // ---- settings from 1.0 ----
  {uint8_t v1[104];sc2_cfg_t d,o;sc2_cfg_defaults(&d);memcpy(v1,&d,104);v1[0]=1;v1[1]=START_SWITCH;v1[8]=OUT_TOP;CHECK(sc2_cfg_upgrade(&o,v1,104),"v1 loads");

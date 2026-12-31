@@ -150,7 +150,7 @@ void sc2_map_apply(input_event_t* ev, uint32_t raw, int mode, uint32_t now)
         .pad = { ev->touch[0].x, ev->touch[0].y, ev->touch[1].x, ev->touch[1].y },
     };
 
-    // --- Mode change: all four back buttons + X (Xbox) / Y (Switch) / B (PS5) / D-pad up (Steam) / A (setup).
+    // --- Mode change: all four back buttons + X (Xbox) / Y (Switch) / B (PS5) / A (Steam) / D-pad up (setup).
     // Not the Steam button: with the back buttons it is the controller's own "backpack mode" (off).
     // Always the physical buttons, whatever they are mapped to.
     const uint32_t pick = src & (S(SRC_X) | S(SRC_Y) | S(SRC_B) | S(SRC_A) | S(SRC_DU));
@@ -159,8 +159,8 @@ void sc2_map_apply(input_event_t* ev, uint32_t raw, int mode, uint32_t now)
         int want = pick == S(SRC_X) ? USB_OUTPUT_MODE_XINPUT
                  : pick == S(SRC_Y) ? USB_OUTPUT_MODE_SWITCH_PRO
                  : pick == S(SRC_B) ? USB_OUTPUT_MODE_DUALSENSE
-                 : pick == S(SRC_DU) ? USB_OUTPUT_MODE_STEAM
-                 : pick == S(SRC_A) ? USB_OUTPUT_MODE_SETUP : -1;
+                 : pick == S(SRC_A) ? USB_OUTPUT_MODE_STEAM
+                 : pick == S(SRC_DU) ? USB_OUTPUT_MODE_SETUP : -1;
         static int last_want = -1;
         if (want < 0 || want != last_want) { combo_since = now ? now : 1; }
         else if (!combo_fired && now - combo_since >= MODE_HOLD_MS) {
