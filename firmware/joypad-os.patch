@@ -527,22 +527,23 @@ index 38ba9c05..dc1620d7 100644
  // PS3 auth feature report handler (called from tud_hid_set_report_cb)
  void ps3_mode_set_feature_report(uint8_t report_id, const uint8_t* buffer, uint16_t bufsize);
 diff --git a/src/usb/usbh/hid/devices/vendors/valve/steam_controller_2.c b/src/usb/usbh/hid/devices/vendors/valve/steam_controller_2.c
-index 8190bb97..e97ac095 100644
+index 8190bb97..ae34d4d5 100644
 --- a/src/usb/usbh/hid/devices/vendors/valve/steam_controller_2.c
 +++ b/src/usb/usbh/hid/devices/vendors/valve/steam_controller_2.c
-@@ -28,6 +28,11 @@
+@@ -28,6 +28,12 @@
  #include "usb/usbh/hid/hid_registry.h"  // device_interfaces[], CONTROLLER_KEYBOARD/MOUSE
  #include "platform/platform.h"          // platform_time_ms (lizard heartbeat)
  #include "tusb.h"
 +#ifdef CONFIG_SC2_SWITCHER
 +#include "sc2_map.h"
++#include "apps/usb2usb/sc2_cfg.h"
 +#include "usb/usbd/usbd.h"
 +#include "usb/usbd/modes/steam_mode.h"
 +#endif
  #include <stdio.h>
  #include <string.h>
  
-@@ -77,7 +82,7 @@ static inline uint16_t sc2_pad_y(int16_t v) { return (uint16_t)(32767 - (int32_t
+@@ -77,7 +83,7 @@ static inline uint16_t sc2_pad_y(int16_t v) { return (uint16_t)(32767 - (int32_t
  
  static uint8_t prev_buttons_lo[CFG_TUH_DEVICE_MAX + 1][CFG_TUH_HID];
  static uint32_t last_lizard_ms[CFG_TUH_DEVICE_MAX + 1][CFG_TUH_HID];
@@ -551,12 +552,50 @@ index 8190bb97..e97ac095 100644
  static uint32_t last_rumble_ms[CFG_TUH_DEVICE_MAX + 1][CFG_TUH_HID];
  static uint8_t  batt_level[CFG_TUH_DEVICE_MAX + 1][CFG_TUH_HID];    // 0-100, 0=unknown
  static bool     batt_charging[CFG_TUH_DEVICE_MAX + 1][CFG_TUH_HID];
-@@ -89,6 +94,21 @@ static uint8_t  logged_report_id[CFG_TUH_DEVICE_MAX + 1][CFG_TUH_HID];
+@@ -89,6 +95,59 @@ static uint8_t  logged_report_id[CFG_TUH_DEVICE_MAX + 1][CFG_TUH_HID];
  // rumble must be re-sent on an interval (SDL uses 40ms).
  #define SC2_RUMBLE_RESEND_MS 40
  
 +#ifdef CONFIG_SC2_SWITCHER
 +static uint32_t native_ms[CFG_TUH_DEVICE_MAX + 1][CFG_TUH_HID];  // last native report, 0 = none
++
++// ---- turn the controller off when it isn't being used ----
++// "Used" means a button, touch, stick, trigger or being moved. Everything is
++// compared with where it last settled, so a drifting stick doesn't count.
++#define IDLE_BUTTONS  0x0EEFFFFFu   // leaves out the grip and stick-top touch sensors
++#define IDLE_AXIS     2000          // of 32767
++#define IDLE_MOVE     600           // about 0.04 g
++static struct { uint32_t used_ms, seen_ms, sent_ms, buttons; int16_t axis[9]; uint8_t tries; } idle[CFG_TUH_HID];
++
++static void sc2_idle_seen(uint8_t instance, const uint8_t* r, uint32_t now) {
++    static const uint8_t at[9] = { 6, 8, 10, 12, 14, 16, 0x22, 0x24, 0x26 };
++    const uint32_t buttons = ((uint32_t)r[2] | (uint32_t)r[3] << 8 | (uint32_t)r[4] << 16 | (uint32_t)r[5] << 24) & IDLE_BUTTONS;
++    bool used = !idle[instance].seen_ms || now - idle[instance].seen_ms > 2000 || buttons != idle[instance].buttons;
++    int16_t v[9];
++    for (int i = 0; i < 9; i++) {
++        v[i] = sc2_i16(r, at[i] * 8);
++        int32_t d = (int32_t)v[i] - idle[instance].axis[i];
++        if (d < 0) d = -d;
++        if (d > (i < 6 ? IDLE_AXIS : IDLE_MOVE)) used = true;
++    }
++    idle[instance].seen_ms = now ? now : 1;
++    if (!used) return;
++    idle[instance].used_ms = now; idle[instance].tries = 0;
++    idle[instance].buttons = buttons;
++    memcpy(idle[instance].axis, v, sizeof(v));
++}
++
++static void sc2_idle_task(uint8_t dev_addr, uint8_t instance, uint32_t now) {
++    if (!sc2_cfg.idle_off || !idle[instance].seen_ms || now - idle[instance].seen_ms > 1000) return;
++    if (now - idle[instance].used_ms < sc2_cfg.idle_off * 60000u) return;
++    if (idle[instance].tries >= 6 || (idle[instance].tries && now - idle[instance].sent_ms < 3000)) return;
++    uint16_t vid, pid;
++    if (!tuh_vid_pid_get(dev_addr, &vid, &pid) || pid != SC2_PID_PUCK) return;   // by cable it is charging
++    static uint8_t cmd[64] = { 0x01, 0x9F, 0x04, 'o', 'f', 'f', '!' }, plain[64] = { 0x9F, 0x04, 'o', 'f', 'f', '!' };
++    const bool form = !(idle[instance].tries & 1);                 // same two forms as the settings
++    if (!tuh_hid_set_report(dev_addr, instance, form ? 1 : 0, HID_REPORT_TYPE_FEATURE, form ? cmd : plain, 64)) return;
++    idle[instance].sent_ms = now; idle[instance].tries++;
++}
 +
 +static void sc2_neutral(uint8_t dev_addr, uint8_t instance) {
 +    sc2_map_disconnected();
@@ -573,7 +612,7 @@ index 8190bb97..e97ac095 100644
  // --- DeviceInterface callbacks --------------------------------------------
  
  static bool sc2_is_device(uint16_t vid, uint16_t pid) {
-@@ -106,8 +126,22 @@ static bool sc2_is_device(uint16_t vid, uint16_t pid) {
+@@ -106,8 +165,22 @@ static bool sc2_is_device(uint16_t vid, uint16_t pid) {
  // because the firmware re-enables lizard mode on its own; re-sending the IMU bit is
  // harmless. Static buffer outlives the async control transfer. (Ref: SDL3 /
  // CouchTurtle/sc2-research.)
@@ -597,7 +636,7 @@ index 8190bb97..e97ac095 100644
      memset(settings, 0, sizeof(settings));
      settings[0] = 0x87;  // ID_SET_SETTINGS_VALUES
      settings[1] = 0x06;  // payload length: 2 settings x 3 bytes
-@@ -117,8 +151,8 @@ static void sc2_disable_lizard(uint8_t dev_addr, uint8_t instance) {
+@@ -117,8 +190,8 @@ static void sc2_disable_lizard(uint8_t dev_addr, uint8_t instance) {
      settings[5] = 0x30;  // SETTING_GYRO
      settings[6] = 0x18;  // SEND_RAW_ACCEL (0x08) | SEND_RAW_GYRO (0x10)
      settings[7] = 0x00;  // value HI
@@ -608,11 +647,12 @@ index 8190bb97..e97ac095 100644
  }
  
  static bool sc2_init(uint8_t dev_addr, uint8_t instance) {
-@@ -134,6 +168,12 @@ static bool sc2_init(uint8_t dev_addr, uint8_t instance) {
+@@ -134,6 +207,13 @@ static bool sc2_init(uint8_t dev_addr, uint8_t instance) {
  }
  
  static void sc2_unmount(uint8_t dev_addr, uint8_t instance) {
 +#ifdef CONFIG_SC2_SWITCHER
++    idle[instance].seen_ms = 0;
 +    if (native_ms[dev_addr][instance]) { native_ms[dev_addr][instance] = 0; sc2_neutral(dev_addr, instance); }
 +#endif
 +#ifdef CONFIG_SC2_SWITCHER
@@ -621,7 +661,7 @@ index 8190bb97..e97ac095 100644
      printf("[SC2] unmounted dev_addr=%u instance=%u\n", dev_addr, instance);
      prev_buttons_lo[dev_addr][instance] = 0;
  #if SC2_DEBUG
-@@ -146,8 +186,9 @@ static void sc2_unmount(uint8_t dev_addr, uint8_t instance) {
+@@ -146,8 +226,9 @@ static void sc2_unmount(uint8_t dev_addr, uint8_t instance) {
  // through); gain stays 0 dB. It is an OUTPUT report — sent on the vendor interface's
  // interrupt-OUT endpoint (a FEATURE SET_REPORT is accepted but silently ignored).
  // Ref: SDL src/joystick/hidapi/SDL_hidapi_steam_triton.c.
@@ -633,7 +673,7 @@ index 8190bb97..e97ac095 100644
      // payload after the report id (tuh_hid_send_report prepends 0x80):
      // type, intensity_u16, left.speed_u16, left.gain, right.speed_u16, right.gain
      uint8_t p[9];
-@@ -155,7 +196,7 @@ static void sc2_send_rumble(uint8_t dev_addr, uint8_t instance, uint8_t intensit
+@@ -155,7 +236,7 @@ static void sc2_send_rumble(uint8_t dev_addr, uint8_t instance, uint8_t intensit
      p[1] = 0x00; p[2] = 0x00;                              // intensity (unused)
      p[3] = (uint8_t)(speed & 0xFF); p[4] = (uint8_t)(speed >> 8);   // left.speed
      p[5] = 0x00;                                            // left.gain (0 dB)
@@ -642,17 +682,18 @@ index 8190bb97..e97ac095 100644
      p[8] = 0x00;                                            // right.gain (0 dB)
      // The SC2 vendor interface has an interrupt-OUT endpoint, so the output report
      // goes there. Fall back to a control OUTPUT SET_REPORT if it is ever absent.
-@@ -167,6 +208,9 @@ static void sc2_send_rumble(uint8_t dev_addr, uint8_t instance, uint8_t intensit
+@@ -167,6 +248,10 @@ static void sc2_send_rumble(uint8_t dev_addr, uint8_t instance, uint8_t intensit
  
  static void sc2_task(uint8_t dev_addr, uint8_t instance,
                       device_output_config_t *config) {
 +#ifdef CONFIG_SC2_SWITCHER
++    sc2_idle_task(dev_addr, instance, platform_time_ms());
 +    if (usbd_get_mode() == USB_OUTPUT_MODE_STEAM) return;     // steam_mode.c drives it
 +#endif
      // Only the vendor interface (protocol NONE) accepts settings/haptic reports.
      if (tuh_hid_interface_protocol(dev_addr, instance) != HID_ITF_PROTOCOL_NONE) {
          return;
-@@ -175,18 +219,37 @@ static void sc2_task(uint8_t dev_addr, uint8_t instance,
+@@ -175,18 +260,37 @@ static void sc2_task(uint8_t dev_addr, uint8_t instance,
  
      // Lizard-disable heartbeat — the firmware re-enables lizard mode on its own,
      // so re-send on an interval to keep the native gamepad stream alive.
@@ -695,7 +736,7 @@ index 8190bb97..e97ac095 100644
          last_rumble_ms[dev_addr][instance] = now;
      }
      last_rumble[dev_addr][instance] = rumble;
-@@ -204,6 +267,10 @@ static void sc2_process(uint8_t dev_addr, uint8_t instance,
+@@ -204,6 +308,10 @@ static void sc2_process(uint8_t dev_addr, uint8_t instance,
      }
  #endif
  
@@ -706,7 +747,7 @@ index 8190bb97..e97ac095 100644
      // Battery status (0x43, TritonBatteryStatus_t): byte 1 = charge state
      // (0 reset, 1 discharging, 2 charging, 3 src-validate, 4 charge-done),
      // byte 2 = level 0-100. Cache it and attach to the next 0x42 input event.
-@@ -214,6 +281,26 @@ static void sc2_process(uint8_t dev_addr, uint8_t instance,
+@@ -214,6 +322,27 @@ static void sc2_process(uint8_t dev_addr, uint8_t instance,
          return;
      }
  
@@ -727,13 +768,14 @@ index 8190bb97..e97ac095 100644
 +    if (len < SC2_MIN_REPORT_LEN) return;
 +    uint32_t seen = platform_time_ms();
 +    native_ms[dev_addr][instance] = seen ? seen : 1;
++    sc2_idle_seen(instance, report, seen);
 +    const int pad = ts ? 16 : 0;    // bits
 +#else
 +    const int pad = 0;
      // The SC2 vendor interface emits report ID 0x45. Anything else is a lizard
      // report from the kbd/mouse interfaces (which we claimed by VID/PID). Forward
      // those to the generic handlers so lizard mode still drives gamepad output —
-@@ -230,6 +317,7 @@ static void sc2_process(uint8_t dev_addr, uint8_t instance,
+@@ -230,6 +359,7 @@ static void sc2_process(uint8_t dev_addr, uint8_t instance,
      if (len < SC2_MIN_REPORT_LEN) {
          return;  // native report but truncated
      }
@@ -741,7 +783,7 @@ index 8190bb97..e97ac095 100644
  
      // --- Buttons (0x42 TritonMTUFull_t; byte 0x02-0x05, bit = byte*8+n) ---
      uint32_t buttons = 0;
-@@ -263,10 +351,10 @@ static void sc2_process(uint8_t dev_addr, uint8_t instance,
+@@ -263,10 +393,10 @@ static void sc2_process(uint8_t dev_addr, uint8_t instance,
      // 0x18/0x1a, touch = byte 0x04 bit5 (bitpos 37).
      bool lpad_touch = sc2_bit(report, 41);
      bool rpad_touch = sc2_bit(report, 37);
@@ -756,7 +798,7 @@ index 8190bb97..e97ac095 100644
      bool has_touch = (lpad_touch || rpad_touch);
  
      // --- Sticks (int16 LE ±32767; Valve +Y = up → invert to HID 0=up) ----
-@@ -308,7 +396,11 @@ static void sc2_process(uint8_t dev_addr, uint8_t instance,
+@@ -308,7 +438,11 @@ static void sc2_process(uint8_t dev_addr, uint8_t instance,
          .accel = {accel_x, accel_z, imu_negate_s16(accel_y)},
          .gyro  = {gyro_x,  gyro_z,  imu_negate_s16(gyro_y)},
          .gyro_range  = 2000,
@@ -768,7 +810,7 @@ index 8190bb97..e97ac095 100644
          .battery_level = batt_level[dev_addr][instance],
          .battery_charging = batt_charging[dev_addr][instance],
          .has_touch = has_touch,
-@@ -317,6 +409,12 @@ static void sc2_process(uint8_t dev_addr, uint8_t instance,
+@@ -317,6 +451,12 @@ static void sc2_process(uint8_t dev_addr, uint8_t instance,
              { .x = (uint16_t)rpad_x, .y = (uint16_t)rpad_y, .active = rpad_touch },
          },
      };

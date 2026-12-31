@@ -9,10 +9,11 @@
 static uint32_t T=1; uint32_t platform_time_ms(void){return T;}
 static int MODE=USB_OUTPUT_MODE_SWITCH_PRO; usb_output_mode_t usbd_get_mode(void){return MODE;}
 DeviceInterface* device_interfaces[CONTROLLER_TYPE_COUNT];
-static uint8_t featid,feat[64],outrep[16]; static int nfeat,nout,busy, feat_inst;
-bool tuh_hid_set_report(uint8_t a,uint8_t i,uint8_t id,uint8_t t,void*b,uint16_t n){ if(busy)return false; featid=id;feat_inst=i;memcpy(feat,b,n);nfeat++;return true;}
+static uint8_t featid,feat[64],outrep[16]; static int nfeat,nout,busy, feat_inst, npoff;
+bool tuh_hid_set_report(uint8_t a,uint8_t i,uint8_t id,uint8_t t,void*b,uint16_t n){ if(busy)return false; featid=id;feat_inst=i;memcpy(feat,b,n);nfeat++;if(!memcmp(id==1?feat+1:feat,"\x9f\x04off!",6)&&t==HID_REPORT_TYPE_FEATURE&&i==2)npoff++;return true;}
 bool tuh_hid_send_report(uint8_t a,uint8_t i,uint8_t id,const void*b,uint16_t n){outrep[0]=id;memcpy(outrep+1,b,n);nout++;return true;}
 uint8_t tuh_hid_interface_protocol(uint8_t a,uint8_t i){return 0;}
+static int PIDV=0x1304;bool tuh_vid_pid_get(uint8_t a,uint16_t*v,uint16_t*p){*v=0x28DE;*p=PIDV;return true;}
 static input_event_t ev; static int nev;
 void router_submit_input(const input_event_t*e){ ev=*e;nev++;
   swpro_state_t s={.buttons=e->buttons,.lx=e->analog[0],.ly=e->analog[1],.rx=e->analog[2],.ry=e->analog[3],
@@ -135,6 +136,15 @@ int main(void){
  feed(0x45,z);MODE=USB_OUTPUT_MODE_XINPUT;r=z;r.b=P4|2;feed(0x45,r);T+=700;feed(0x45,r);CHECK(sc2_map_take_mode_request()==USB_OUTPUT_MODE_DUALSENSE,"-> PS5");feed(0x45,z);
  r=z;r.b=P4|0x10000;feed(0x45,r);T+=700;feed(0x45,r);CHECK(sc2_map_take_mode_request()==-1,"Steam button left alone");feed(0x45,z);r.b=P4|1;feed(0x45,r);T+=700;feed(0x45,r);CHECK(sc2_map_take_mode_request()==USB_OUTPUT_MODE_STEAM,"-> Steam");feed(0x45,z);
  {int n=nev;MODE=USB_OUTPUT_MODE_STEAM;r=z;r.b=1;feed(0x45,r);CHECK(nev==n&&nsteam,"Steam mode bypasses the mapper");r.b=P4|4;feed(0x45,r);T+=700;feed(0x45,r);CHECK(sc2_map_take_mode_request()==USB_OUTPUT_MODE_XINPUT,"leaves Steam mode");feed(0x45,z);MODE=USB_OUTPUT_MODE_XINPUT;}
+ // ---- turn off when unused ----
+ for(int m=0;m<2;m++){MODE=m?USB_OUTPUT_MODE_STEAM:USB_OUTPUT_MODE_SWITCH_PRO;int offs=0,at=0;
+#define MIN(n,code) for(int k=0;k<(n)*600;k++){T+=100;code;feed(0x45,r);npoff=0;sc2_task(1,2,0);if(npoff){if(!offs)at=k;offs+=npoff;}}
+ r=z;r.lx=6000;r.a[2]=16384;sc2_cfg.idle_off=0;feed(0x45,r);MIN(30,)CHECK(!offs,"never by default");
+ sc2_cfg.idle_off=5;r.b=1;feed(0x45,r);r.b=0;feed(0x45,r);MIN(4,r.a[0]=k%3*60;r.lx=6000+k%5*100)CHECK(!offs,"not early");MIN(2,)CHECK(offs==6&&at>=595&&at<=602,"off after 5 min despite noise and drift (%d at %d)",offs,at);
+ offs=0;r.rx=9000;feed(0x45,r);MIN(4,)CHECK(!offs,"stick counts as use");r.a[1]=2000;MIN(4,)CHECK(!offs,"picking it up counts");r.b=1;MIN(4,)CHECK(!offs,"button counts");r.b=0;MIN(4,)CHECK(!offs,"release counts");
+ r.b=1u<<28;MIN(2,)CHECK(offs,"grip sensor alone doesn't");
+ offs=0;T+=5000;MIN(4,)CHECK(!offs,"fresh start after being off");PIDV=0x1302;MIN(5,)CHECK(!offs,"not while on a cable");PIDV=0x1304;}
+ sc2_cfg.idle_off=0;MODE=USB_OUTPUT_MODE_XINPUT;feed(0x45,z);{sc2_cfg_t q;sc2_cfg_defaults(&q);q.idle_off=60;CHECK(sc2_cfg_valid(&q),"60 ok");q.idle_off=121;CHECK(!sc2_cfg_valid(&q),"121 refused");}
  // ---- settings from 1.0 ----
  {uint8_t v1[104];sc2_cfg_t d,o;sc2_cfg_defaults(&d);memcpy(v1,&d,104);v1[0]=1;v1[1]=START_SWITCH;v1[8]=OUT_TOP;CHECK(sc2_cfg_upgrade(&o,v1,104),"v1 loads");
  CHECK(o.version==2&&o.start_mode==START_SWITCH&&o.p[0].map[0]==OUT_TOP&&o.p[PROFILE_PS5].lpad_mode==PAD_TOUCH_HALF,"v1 kept, PS5 added");

@@ -8,7 +8,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 
-#define SC2_FW_VERSION  "1.2.2"
+#define SC2_FW_VERSION  "1.3.0"
 #define SC2_CFG_VERSION 2   // 2: added the PS5 layout and touchpad pad modes
 
 // Physical inputs (index into map[])
@@ -43,7 +43,8 @@ typedef struct __attribute__((packed)) {
 typedef struct __attribute__((packed)) {
     uint8_t version;                    // SC2_CFG_VERSION
     uint8_t start_mode;                 // START_*
-    uint8_t reserved[6];
+    uint8_t idle_off;                   // minutes without use before the controller is turned off, 0 = never
+    uint8_t reserved[5];
     sc2_profile_t p[PROFILE_COUNT];
 } sc2_cfg_t;
 _Static_assert(sizeof(sc2_profile_t) == 48 && sizeof(sc2_cfg_t) == 152, "wire format");

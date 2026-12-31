@@ -62,6 +62,11 @@ haptics are used instead of this app's. The adapter shows up in Windows only whi
 from plugging it in directly: it doesn't work as a mouse when Steam is closed, because the adapter keeps listening for
 the button combinations, and controller firmware updates are blocked. Connect the controller to the PC directly for those.
 
+## Turning the controller off
+
+Under **Adapter** in the app you can choose to have the controller turned off after 5 to 60 minutes without use, in any mode.
+It is off by default and is skipped while the controller is plugged in by cable.
+
 ## Limits
 
 The console sees an original Pro Controller, so there is no C button, amiibo or headphone audio. Rumble is
