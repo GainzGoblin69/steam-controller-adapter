@@ -15,10 +15,11 @@ computer. It works offline after the first visit.
 
 ## First install
 
-1. Hold **BOOT** on the Feather while plugging it into your phone (Chrome on Android) or computer (Chrome or Edge).
-2. Open the app and tap **Install firmware**.
+**From a computer:** hold **BOOT** on the Feather while plugging it in, then drag
+[`firmware.uf2`](docs/firmware/firmware.uf2) onto the `RPI-RP2` drive. The drive disappears when it is done.
 
-If that doesn't work, drag [`firmware.uf2`](docs/firmware/firmware.uf2) onto the `RPI-RP2` drive on a computer.
+**From an Android phone:** hold **BOOT** while plugging it into the phone, open the app in Chrome and tap
+**Install firmware**. This button can't install on Windows, which has no driver for the chip's update connection.
 
 ## Use
 

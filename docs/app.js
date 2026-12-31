@@ -1,7 +1,7 @@
 import { Adapter, MODE, decode, encode, check, defaults } from './device.js';
-import { Updater, askUpdater, knownUpdater, sha256 } from './updater.js';
+import { Updater, askUpdater, knownUpdater, sha256, soon } from './updater.js';
 
-export const APP_VERSION = '1.1.0';
+export const APP_VERSION = '1.1.1';
 const $ = s => document.querySelector(s), main = $('#main'), sheet = $('#sheet');
 const store = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch {} } };
 const clone = o => JSON.parse(JSON.stringify(o)), same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -66,7 +66,7 @@ function renderStart() {
   <p id="err" class="error" role="alert"></p>
   <p class="soft small">No blue-green light? Press the BOOT button on the adapter three times quickly instead.</p>
   <h2>First install or repair</h2>
-  <p>If the adapter has older firmware, or stopped working, install the current version from here. Hold BOOT on the adapter while you plug it into this phone, then tap the button.</p>
+  <p>If the adapter has older firmware, or stopped working, install the current version from here. ${WINDOWS ? 'Tap the button for the steps.' : 'Hold BOOT on the adapter while you plug it into this phone, then tap the button.'}</p>
   <div class="actions"><button class="wide" id="repair" type="button" ${ok ? '' : 'disabled'}>Install firmware</button></div>`;
 }
 
@@ -238,7 +238,19 @@ async function firmwareBytes() {
   if (await sha256(buf) !== bundled.sha256) throw new Error('The firmware download is damaged. Check for updates again with internet.');
   return new Uint8Array(buf);
 }
+// Windows has no driver for the chip's update connection, but its update drive works.
+const WINDOWS = /Windows/.test(navigator.userAgent);
+const BY_DRIVE = `<ol><li>Unplug the adapter.</li><li><a href="firmware/firmware.uf2" download="firmware.uf2">Download the firmware file</a></li>
+  <li>Hold BOOT on the adapter while you plug it into the computer. A drive called <b>RPI-RP2</b> appears.</li>
+  <li>Drag the file onto that drive. The drive disappears when it is installed.</li></ol>`;
+async function installByDrive() {
+  if (dev && dirty() && !(await saveNow())) return;
+  sheet.innerHTML = `<h2 style="margin-top:0">Install firmware on Windows</h2>${BY_DRIVE}<p>Settings on the adapter are kept. Afterwards, press BOOT three times quickly to open setup mode, then connect.</p><button type="button" class="go wide" data-close>Done</button>`;
+  sheet.onclick = e => { if (e.target.closest('[data-close]')) sheet.close(); };
+  sheet.showModal();
+}
 async function runUpdate(fromSetup) {
+  if (WINDOWS) return installByDrive();
   let bytes;
   try { bytes = await firmwareBytes(); } catch (e) { return toast(explain(e)); }
   const step = h => { sheet.innerHTML = h; };
@@ -273,8 +285,9 @@ async function runUpdate(fromSetup) {
         await u.restart();
         break;
       } catch (e) {
-        busy = false; await usb.close().catch(() => {});
+        busy = false; await soon(usb.close(), 2000).catch(() => {});
         step(`<h2 style="margin-top:0">The update didn't finish</h2><p>${esc(explain(e))}</p><p>The adapter can't be damaged by this. Unplug it, hold its BOOT button while plugging it back in, then try again.</p>
+          <details><summary>Install from a computer instead</summary>${BY_DRIVE}</details>
           <div class="actions pair"><button type="button" data-close>Close</button><button type="button" class="go" id="cont">Try again</button></div>`);
         if (!(await wait('#cont'))) { cur = saved = null; render(); return; }
         try { usb = await askUpdater(); } catch {}

@@ -21,20 +21,23 @@ export function checkImage(bytes) {
   if ((c | 0) !== (want | 0)) throw new Error('This file is not firmware for this adapter.');
 }
 
+// Nothing here takes long. Without a limit, a missing driver or a bad cable waits forever.
+export const soon = (p, ms = 10000) => { let t; return Promise.race([p, new Promise((_, no) => { t = setTimeout(() => no(new Error("The adapter didn't answer.")), ms); })]).finally(() => clearTimeout(t)); };
+
 export class Updater {
   constructor(usb) { this.usb = usb; this.token = 1; }
   async open() {
-    if (!this.usb.opened) await this.usb.open();
-    if (!this.usb.configuration) await this.usb.selectConfiguration(1);
+    if (!this.usb.opened) await soon(this.usb.open());
+    if (!this.usb.configuration) await soon(this.usb.selectConfiguration(1));
     const itf = this.usb.configuration.interfaces.find(i => i.alternates[0].interfaceClass === 0xff);
     if (!itf) throw new Error('The adapter did not offer its update connection.');
     this.itf = itf.interfaceNumber;
-    await this.usb.claimInterface(this.itf);
+    await soon(this.usb.claimInterface(this.itf));
     const ep = itf.alternates[0].endpoints;
     this.in = ep.find(e => e.direction === 'in').endpointNumber;
     this.out = ep.find(e => e.direction === 'out').endpointNumber;
     // Clear anything left over from an interrupted attempt.
-    await this.usb.controlTransferOut({ requestType: 'vendor', recipient: 'interface', request: 0x41, value: 0, index: this.itf });
+    await soon(this.usb.controlTransferOut({ requestType: 'vendor', recipient: 'interface', request: 0x41, value: 0, index: this.itf }));
     await this._cmd(CMD.EXCLUSIVE, [1], 1);
     await this._cmd(CMD.EXIT_XIP, [], 0);
   }
@@ -45,19 +48,19 @@ export class Updater {
     v.setUint32(12, data ? data.length : readLen, true);
     if (argSize === 1) v.setUint8(16, args[0]); else args.forEach((a, i) => v.setUint32(16 + 4 * i, a, true));
     const ok = r => { if (r.status !== 'ok') throw new Error('The adapter stopped responding during the update.'); return r; };
-    ok(await this.usb.transferOut(this.out, b));
+    ok(await soon(this.usb.transferOut(this.out, b)));
     if (id & 0x80) {
       const got = new Uint8Array(readLen); let n = 0;
       while (n < readLen) {
-        const r = ok(await this.usb.transferIn(this.in, readLen - n));
+        const r = ok(await soon(this.usb.transferIn(this.in, readLen - n)));
         if (!r.data.byteLength) throw new Error('The adapter stopped responding during the update.');
         got.set(new Uint8Array(r.data.buffer, r.data.byteOffset, r.data.byteLength), n); n += r.data.byteLength;
       }
-      ok(await this.usb.transferOut(this.out, new Uint8Array(0)));
+      ok(await soon(this.usb.transferOut(this.out, new Uint8Array(0))));
       return got;
     }
-    if (data) ok(await this.usb.transferOut(this.out, data));
-    ok(await this.usb.transferIn(this.in, 64));       // empty packet = done
+    if (data) ok(await soon(this.usb.transferOut(this.out, data)));
+    ok(await soon(this.usb.transferIn(this.in, 64)));       // empty packet = done
   }
   // progress(phase, 0..1)
   async install(bytes, progress = () => {}) {
@@ -85,5 +88,5 @@ export class Updater {
       progress('Checking', (n + 1) / list.length);
     }
   }
-  async restart() { await this._cmd(CMD.REBOOT, [0, 0, 500], 12).catch(() => {}); await this.usb.close().catch(() => {}); }
+  async restart() { await this._cmd(CMD.REBOOT, [0, 0, 500], 12).catch(() => {}); await soon(this.usb.close()).catch(() => {}); }
 }
