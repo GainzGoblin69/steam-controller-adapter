@@ -5,13 +5,15 @@ Firmware for the Adafruit Feather RP2040 with USB Host (#5723) that lets the 202
 - a **wired Switch Pro Controller**, with motion and rumble
 - an **Xbox 360 controller** on Windows, without Steam
 - a **PS5 controller** (DualSense) on Windows, with motion, touchpad and rumble, for PC games that support one
+- **itself**, passed through to Steam
 
 A companion web app changes the buttons, sticks, trackpads, motion and rumble from an Android phone or a
 computer. It works offline after the first visit.
 
 **App: https://gainzgoblin69.github.io/steam-controller-adapter/**
 
-> **Status: early.** The firmware and app have been tested together in an emulator, not yet on real hardware.
+> **Status: early.** Installing, changing modes and connecting to a Switch 2 have worked on real hardware. The rest has
+> been tested in an emulator.
 
 ## First install
 
@@ -30,9 +32,10 @@ Plug the controller's puck into the Feather, and the Feather into the Switch 2 d
 | Y | red | Switch |
 | X | green | PC as Xbox controller |
 | B | blue | PC as PS5 controller |
+| Steam | white | Steam Controller, for use with Steam |
 | A | blue-green | Setup, for the app |
 
-The BOOT button also works: press twice to step through Xbox, Switch and PS5, three times for setup, or hold two seconds
+The BOOT button also works: press twice to step through Xbox, Switch, PS5 and Steam, three times for setup, or hold two seconds
 for a basic Switch controller without motion or rumble (pink).
 
 On the Switch 2, turn on **System Settings > Controllers & Accessories > Nintendo Switch Pro Controller
@@ -48,6 +51,13 @@ PS5 controller itself.
 There are no adaptive triggers, light bar, speaker, microphone or headphone jack. Windows may list the adapter
 as a sound device and switch to it; if game audio goes missing, choose your usual speakers again. This mode
 does not work on a PS5 console, which only accepts licensed controllers.
+
+## Steam mode
+
+The controller is passed through unchanged and appears as a wired Steam Controller, so Steam Input, its settings and
+haptics are used instead of this app's. The adapter shows up in Windows only while the controller is on. Two differences
+from plugging it in directly: it doesn't work as a mouse when Steam is closed, because the adapter keeps listening for
+the button combinations, and controller firmware updates are blocked. Connect the controller to the PC directly for those.
 
 ## Limits
 

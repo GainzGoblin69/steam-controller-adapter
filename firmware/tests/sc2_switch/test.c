@@ -18,6 +18,7 @@ void router_submit_input(const input_event_t*e){ ev=*e;nev++;
   swpro_state_t s={.buttons=e->buttons,.lx=e->analog[0],.ly=e->analog[1],.rx=e->analog[2],.ry=e->analog[3],
    .zl=(e->buttons&JP_BUTTON_L2)!=0,.zr=(e->buttons&JP_BUTTON_R2)!=0,.battery=e->battery_level};
   swpro_set_state(&s); if(e->has_motion) swpro_add_motion(e->accel,e->gyro,e->accel_range,e->gyro_range);}
+static int nsteam;void steam_mode_input(uint8_t a,uint8_t i,const uint8_t*r,uint16_t n){nsteam++;} void steam_mode_unmount(uint8_t a){}
 static int fails; 
 #define CHECK(c,...) do{ if(!(c)){fails++;printf("FAIL %d: ",__LINE__);printf(__VA_ARGS__);puts("");} }while(0)
 #define NEAR(a,b,t) CHECK(fabs((a)-(b))<=(t),#a" = %f want %f",(double)(a),(double)(b))
@@ -132,6 +133,8 @@ int main(void){
  S->map[SRC_L4]=OUT_BOTTOM;sc2_cfg.p[PROFILE_SWITCH].map[SRC_L4]=OUT_TOP;S->gyro_yaw=50;feed(0x45,z);
  for(int i=0;i<32;i++){r=z;r.b=1u<<i;r.g[2]=2000;feed(0x45,r);if(sc2_live.pressed==1u<<SRC_L4)break;}CHECK(ev.buttons==JP_BUTTON_B1,"back button remap %x",ev.buttons);CHECK(ev.gyro[1]==1000,"gyro speed %d",ev.gyro[1]);
  feed(0x45,z);MODE=USB_OUTPUT_MODE_XINPUT;r=z;r.b=P4|2;feed(0x45,r);T+=700;feed(0x45,r);CHECK(sc2_map_take_mode_request()==USB_OUTPUT_MODE_DUALSENSE,"-> PS5");feed(0x45,z);
+ r=z;r.b=P4|0x10000;feed(0x45,r);T+=700;feed(0x45,r);CHECK(sc2_map_take_mode_request()==USB_OUTPUT_MODE_STEAM,"-> Steam");feed(0x45,z);
+ {int n=nev;MODE=USB_OUTPUT_MODE_STEAM;r=z;r.b=1;feed(0x45,r);CHECK(nev==n&&nsteam,"Steam mode bypasses the mapper");r.b=P4|4;feed(0x45,r);T+=700;feed(0x45,r);CHECK(sc2_map_take_mode_request()==USB_OUTPUT_MODE_XINPUT,"leaves Steam mode");feed(0x45,z);MODE=USB_OUTPUT_MODE_XINPUT;}
  // ---- settings from 1.0 ----
  {uint8_t v1[104];sc2_cfg_t d,o;sc2_cfg_defaults(&d);memcpy(v1,&d,104);v1[0]=1;v1[1]=START_SWITCH;v1[8]=OUT_TOP;CHECK(sc2_cfg_upgrade(&o,v1,104),"v1 loads");
  CHECK(o.version==2&&o.start_mode==START_SWITCH&&o.p[0].map[0]==OUT_TOP&&o.p[PROFILE_PS5].lpad_mode==PAD_TOUCH_HALF,"v1 kept, PS5 added");

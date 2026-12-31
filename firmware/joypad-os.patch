@@ -1,5 +1,5 @@
 diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
-index 453e6ff3..3f42069b 100644
+index 453e6ff3..879c00ef 100644
 --- a/src/CMakeLists.txt
 +++ b/src/CMakeLists.txt
 @@ -1306,6 +1306,8 @@ pico_enable_stdio_uart(joypad_usb_feather_rp2040 1)
@@ -11,7 +11,7 @@ index 453e6ff3..3f42069b 100644
      CONFIG_USB=1
      PICO_DEFAULT_PIO_USB_DP_PIN=16
      PICO_DEFAULT_PIO_USB_VBUSEN_PIN=18
-@@ -1325,21 +1327,17 @@ target_compile_definitions(joypad_usb_feather_rp2040_usb_host PRIVATE
+@@ -1325,21 +1327,18 @@ target_compile_definitions(joypad_usb_feather_rp2040_usb_host PRIVATE
      # OLED FeatherWing 128x64 (SH1107) over I2C on STEMMA QT.
      # No MAX3421E here, so all three buttons (A=D9/GPIO9, B=D6/GPIO8,
      # C=D5/GPIO7) are free.
@@ -30,6 +30,7 @@ index 453e6ff3..3f42069b 100644
 +    ${CMAKE_CURRENT_SOURCE_DIR}/usb/usbd/modes/switch_pro_proto.c
 +    ${CMAKE_CURRENT_SOURCE_DIR}/usb/usbd/modes/setup_mode.c
 +    ${CMAKE_CURRENT_SOURCE_DIR}/usb/usbd/modes/ps5_pc_mode.c
++    ${CMAKE_CURRENT_SOURCE_DIR}/usb/usbd/modes/steam_mode.c
 +    ${CMAKE_CURRENT_SOURCE_DIR}/apps/usb2usb/sc2_cfg.c
 +    ${CMAKE_CURRENT_SOURCE_DIR}/apps/usb2usb/sc2_cfg_flash.c
 +    ${CMAKE_CURRENT_SOURCE_DIR}/usb/usbh/hid/devices/vendors/valve/sc2_map.c
@@ -40,7 +41,7 @@ index 453e6ff3..3f42069b 100644
      ${CMAKE_CURRENT_SOURCE_DIR}/core/services/display/display.c
      ${CMAKE_CURRENT_SOURCE_DIR}/core/services/display/display_i2c.c
      ${CMAKE_CURRENT_SOURCE_DIR}/core/services/display/joy_anim.c
-@@ -1353,7 +1351,6 @@ target_include_directories(joypad_usb_feather_rp2040_usb_host PUBLIC
+@@ -1353,7 +1352,6 @@ target_include_directories(joypad_usb_feather_rp2040_usb_host PUBLIC
  )
  target_link_libraries(joypad_usb_feather_rp2040_usb_host PRIVATE ${COMMON_LIBRARIES} tinyusb_device tinyusb_pico_pio_usb hardware_i2c pico_i2c_slave)
  joypad_target_common(joypad_usb_feather_rp2040_usb_host)
@@ -143,7 +144,7 @@ index 0e330a11..2d24f6a5 100644
      return tud_hid_report(0x01, &ds5_report_buffer[1], 63);
  }
 diff --git a/src/usb/usbd/usbd.c b/src/usb/usbd/usbd.c
-index 27df7636..b7229a17 100644
+index 27df7636..7bf752b3 100644
 --- a/src/usb/usbd/usbd.c
 +++ b/src/usb/usbd/usbd.c
 @@ -53,6 +53,10 @@
@@ -157,22 +158,24 @@ index 27df7636..b7229a17 100644
  #endif
  #include "tusb.h"
  #include "device/usbd_pvt.h"
-@@ -132,6 +136,8 @@ static const char* mode_names[] = {
+@@ -132,6 +136,9 @@ static const char* mode_names[] = {
      [USB_OUTPUT_MODE_GBA_LINK] = "GBA Link (Dolphin)",
      [USB_OUTPUT_MODE_DUALSENSE] = "DualSense",
      [USB_OUTPUT_MODE_PS5] = "PlayStation 5",
 +    [USB_OUTPUT_MODE_SWITCH_PRO] = "Switch Pro",
 +    [USB_OUTPUT_MODE_SETUP] = "Setup",
++    [USB_OUTPUT_MODE_STEAM] = "Steam",
  };
  
  // ============================================================================
-@@ -153,10 +159,18 @@ void usbd_register_modes(void)
+@@ -153,10 +160,19 @@ void usbd_register_modes(void)
      usbd_modes[USB_OUTPUT_MODE_XINPUT] = &xinput_mode;
  #endif
      usbd_modes[USB_OUTPUT_MODE_SWITCH] = &switch_mode;
 +#ifdef CONFIG_SC2_SWITCHER
 +    usbd_modes[USB_OUTPUT_MODE_SWITCH_PRO] = &switch_pro_mode;
 +    usbd_modes[USB_OUTPUT_MODE_SETUP] = &setup_mode;
++    usbd_modes[USB_OUTPUT_MODE_STEAM] = &steam_mode;
 +#endif
      usbd_modes[USB_OUTPUT_MODE_PS3] = &ps3_mode;
      usbd_modes[USB_OUTPUT_MODE_PSCLASSIC] = &psclassic_mode;
@@ -185,18 +188,19 @@ index 27df7636..b7229a17 100644
      usbd_modes[USB_OUTPUT_MODE_PS5] = &p5general_mode;
      usbd_modes[USB_OUTPUT_MODE_XBOX_ORIGINAL] = &xid_mode;
      usbd_modes[USB_OUTPUT_MODE_XBONE] = &xbone_mode;
-@@ -372,6 +386,10 @@ bool usbd_set_mode(usb_output_mode_t mode)
+@@ -372,6 +388,11 @@ bool usbd_set_mode(usb_output_mode_t mode)
          mode != USB_OUTPUT_MODE_DUALSENSE &&
          mode != USB_OUTPUT_MODE_PS5 &&
          mode != USB_OUTPUT_MODE_SWITCH &&
 +#ifdef CONFIG_SC2_SWITCHER
 +        mode != USB_OUTPUT_MODE_SWITCH_PRO &&
 +        mode != USB_OUTPUT_MODE_SETUP &&
++        mode != USB_OUTPUT_MODE_STEAM &&
 +#endif
          mode != USB_OUTPUT_MODE_PSCLASSIC &&
          mode != USB_OUTPUT_MODE_XBONE &&
          mode != USB_OUTPUT_MODE_XAC &&
-@@ -478,8 +496,18 @@ void usbd_get_mode_color(usb_output_mode_t mode, uint8_t *r, uint8_t *g, uint8_t
+@@ -478,8 +499,20 @@ void usbd_get_mode_color(usb_output_mode_t mode, uint8_t *r, uint8_t *g, uint8_t
              *r = 0; *g = 0; *b = 40; break;      // dim blue
          case USB_OUTPUT_MODE_PS4:
              *r = 0; *g = 0; *b = 80; break;      // bright blue
@@ -204,6 +208,8 @@ index 27df7636..b7229a17 100644
 +            *r = 64; *g = 0; *b = 0; break;      // red
 +        case USB_OUTPUT_MODE_DUALSENSE:
 +            *r = 0; *g = 0; *b = 80; break;      // blue
++        case USB_OUTPUT_MODE_STEAM:
++            *r = 24; *g = 24; *b = 24; break;    // white
 +        case USB_OUTPUT_MODE_SETUP:
 +            *r = 0; *g = 40; *b = 64; break;     // cyan
          case USB_OUTPUT_MODE_SWITCH:
@@ -215,19 +221,20 @@ index 27df7636..b7229a17 100644
          case USB_OUTPUT_MODE_KEYBOARD_MOUSE:
              *r = 64; *g = 64; *b = 0; break;     // yellow
          case USB_OUTPUT_MODE_PCEMINI:
-@@ -501,6 +529,11 @@ usb_output_mode_t usbd_get_next_mode(void)
+@@ -501,6 +534,12 @@ usb_output_mode_t usbd_get_next_mode(void)
  #ifdef CONFIG_NGC
      // GameCube config mode: CDC-only, no mode cycling
      return USB_OUTPUT_MODE_CDC;
 +#elif defined(CONFIG_SC2_SWITCHER)
-+    // Xbox -> Switch Pro -> PS5 -> Xbox. Anything else goes to Xbox.
++    // Xbox -> Switch Pro -> PS5 -> Steam -> Xbox. Anything else goes to Xbox.
 +    return output_mode == USB_OUTPUT_MODE_XINPUT     ? USB_OUTPUT_MODE_SWITCH_PRO
 +         : output_mode == USB_OUTPUT_MODE_SWITCH_PRO ? USB_OUTPUT_MODE_DUALSENSE
++         : output_mode == USB_OUTPUT_MODE_DUALSENSE  ? USB_OUTPUT_MODE_STEAM
 +                                                     : USB_OUTPUT_MODE_XINPUT;
  #else
      // Cycle through common modes: SInput → XInput → PS3 → PS4 → Switch → KB/Mouse → SInput
      // (Skip less common: DInput, PS Classic, Xbox Original, Xbox One, XAC)
-@@ -527,6 +560,10 @@ bool usbd_reset_to_hid(void)
+@@ -527,6 +566,10 @@ bool usbd_reset_to_hid(void)
  #ifdef CONFIG_NGC
      return false;  // GameCube config mode: no mode reset
  #else
@@ -238,18 +245,19 @@ index 27df7636..b7229a17 100644
      // Reset to SInput (the new default, replacing DInput)
      if (output_mode != USB_OUTPUT_MODE_SINPUT) {
          usbd_set_mode(USB_OUTPUT_MODE_SINPUT);
-@@ -620,6 +657,10 @@ void usbd_init(void)
+@@ -620,6 +663,11 @@ void usbd_init(void)
                  settings->usb_output_mode == USB_OUTPUT_MODE_DUALSENSE ||
                  settings->usb_output_mode == USB_OUTPUT_MODE_PS5 ||
                  settings->usb_output_mode == USB_OUTPUT_MODE_SWITCH ||
 +#ifdef CONFIG_SC2_SWITCHER
 +                settings->usb_output_mode == USB_OUTPUT_MODE_SWITCH_PRO ||
 +                settings->usb_output_mode == USB_OUTPUT_MODE_SETUP ||
++                settings->usb_output_mode == USB_OUTPUT_MODE_STEAM ||
 +#endif
                  settings->usb_output_mode == USB_OUTPUT_MODE_PSCLASSIC ||
                  settings->usb_output_mode == USB_OUTPUT_MODE_XBONE ||
                  settings->usb_output_mode == USB_OUTPUT_MODE_XAC ||
-@@ -645,6 +686,16 @@ void usbd_init(void)
+@@ -645,6 +693,17 @@ void usbd_init(void)
          printf("[usbd] No valid flash settings, using defaults\n");
      }
  
@@ -261,12 +269,13 @@ index 27df7636..b7229a17 100644
 +        if (sc2_cfg.start_mode == START_XBOX)   output_mode = USB_OUTPUT_MODE_XINPUT;
 +        if (sc2_cfg.start_mode == START_SWITCH) output_mode = USB_OUTPUT_MODE_SWITCH_PRO;
 +        if (sc2_cfg.start_mode == START_PS5)    output_mode = USB_OUTPUT_MODE_DUALSENSE;
++        if (sc2_cfg.start_mode == START_STEAM)  output_mode = USB_OUTPUT_MODE_STEAM;
 +    }
 +#endif
  #ifdef CONFIG_NGC
      // GameCube config mode: always force CDC-only (ignore flash-saved mode)
      output_mode = USB_OUTPUT_MODE_CDC;
-@@ -693,6 +744,15 @@ void usbd_init(void)
+@@ -693,6 +752,18 @@ void usbd_init(void)
              }
              break;
  
@@ -277,12 +286,15 @@ index 27df7636..b7229a17 100644
 +        case USB_OUTPUT_MODE_SETUP:
 +            setup_mode.init();
 +            break;
++        case USB_OUTPUT_MODE_STEAM:
++            steam_mode.init();
++            break;
 +#endif
 +
          case USB_OUTPUT_MODE_PS3:
              // PS3 mode: delegate to mode interface
              if (usbd_modes[USB_OUTPUT_MODE_PS3] && usbd_modes[USB_OUTPUT_MODE_PS3]->init) {
-@@ -912,6 +972,18 @@ void usbd_task(void)
+@@ -912,6 +983,21 @@ void usbd_task(void)
              break;
          }
  
@@ -296,12 +308,15 @@ index 27df7636..b7229a17 100644
 +        case USB_OUTPUT_MODE_SETUP:
 +            setup_mode.task();
 +            break;
++        case USB_OUTPUT_MODE_STEAM:
++            steam_mode.task();
++            break;
 +#endif
 +
          case USB_OUTPUT_MODE_PS3: {
              // PS3 mode: delegate to mode interface (no CDC — authentic DS3)
              const usbd_mode_t* mode = usbd_modes[USB_OUTPUT_MODE_PS3];
-@@ -1490,6 +1562,17 @@ bool usbd_send_report(uint8_t player_index)
+@@ -1490,6 +1576,18 @@ bool usbd_send_report(uint8_t player_index)
  #endif
          case USB_OUTPUT_MODE_SWITCH:
              return usbd_send_switch_report(player_index);
@@ -314,12 +329,13 @@ index 27df7636..b7229a17 100644
 +            return switch_pro_mode.send_report(0, &pending_events[0], &po, b);
 +        }
 +        case USB_OUTPUT_MODE_SETUP:
++        case USB_OUTPUT_MODE_STEAM:
 +            return false;
 +#endif
          case USB_OUTPUT_MODE_PS3:
              return usbd_send_ps3_report(player_index);
          case USB_OUTPUT_MODE_PSCLASSIC:
-@@ -1627,6 +1710,11 @@ static bool usbd_get_feedback(output_feedback_t* fb)
+@@ -1627,6 +1725,11 @@ static bool usbd_get_feedback(output_feedback_t* fb)
          }
  #endif
  
@@ -331,7 +347,7 @@ index 27df7636..b7229a17 100644
          case USB_OUTPUT_MODE_PS3: {
              // PS3: delegate to mode interface
              const usbd_mode_t* mode = usbd_modes[USB_OUTPUT_MODE_PS3];
-@@ -1825,6 +1913,12 @@ uint8_t const *tud_descriptor_device_cb(void)
+@@ -1825,6 +1928,14 @@ uint8_t const *tud_descriptor_device_cb(void)
              return (uint8_t const *)&xinput_device_descriptor;
          case USB_OUTPUT_MODE_SWITCH:
              return (uint8_t const *)&switch_device_descriptor;
@@ -340,11 +356,13 @@ index 27df7636..b7229a17 100644
 +            return switch_pro_mode.get_device_descriptor();
 +        case USB_OUTPUT_MODE_SETUP:
 +            return setup_mode.get_device_descriptor();
++        case USB_OUTPUT_MODE_STEAM:
++            return steam_mode.get_device_descriptor();
 +#endif
          case USB_OUTPUT_MODE_PS3:
              return (uint8_t const *)&ps3_device_descriptor;
          case USB_OUTPUT_MODE_PSCLASSIC:
-@@ -2008,6 +2102,12 @@ uint8_t const *tud_descriptor_configuration_cb(uint8_t index)
+@@ -2008,6 +2119,14 @@ uint8_t const *tud_descriptor_configuration_cb(uint8_t index)
              return xinput_config_descriptor;
          case USB_OUTPUT_MODE_SWITCH:
              return switch_config_descriptor;
@@ -353,11 +371,13 @@ index 27df7636..b7229a17 100644
 +            return switch_pro_mode.get_config_descriptor();
 +        case USB_OUTPUT_MODE_SETUP:
 +            return setup_mode.get_config_descriptor();
++        case USB_OUTPUT_MODE_STEAM:
++            return steam_mode.get_config_descriptor();
 +#endif
          case USB_OUTPUT_MODE_PS3:
              return ps3_config_descriptor;
          case USB_OUTPUT_MODE_PSCLASSIC:
-@@ -2017,7 +2117,11 @@ uint8_t const *tud_descriptor_configuration_cb(uint8_t index)
+@@ -2017,7 +2136,11 @@ uint8_t const *tud_descriptor_configuration_cb(uint8_t index)
          case USB_OUTPUT_MODE_PS4:
              return ps4_config_descriptor;
          case USB_OUTPUT_MODE_DUALSENSE:
@@ -369,7 +389,7 @@ index 27df7636..b7229a17 100644
          case USB_OUTPUT_MODE_PS5:
              return p5general_config_descriptor;
          case USB_OUTPUT_MODE_XBONE:
-@@ -2079,6 +2183,13 @@ uint8_t const *tud_descriptor_other_speed_configuration_cb(uint8_t index)
+@@ -2079,6 +2202,13 @@ uint8_t const *tud_descriptor_other_speed_configuration_cb(uint8_t index)
  }
  #endif
  
@@ -383,10 +403,12 @@ index 27df7636..b7229a17 100644
  // ============================================================================
  // STRING DESCRIPTORS
  // ============================================================================
-@@ -2197,6 +2308,10 @@ uint16_t const *tud_descriptor_string_cb(uint8_t index, uint16_t langid)
+@@ -2197,6 +2327,12 @@ uint16_t const *tud_descriptor_string_cb(uint8_t index, uint16_t langid)
                  str = XINPUT_MANUFACTURER;
              } else if (output_mode == USB_OUTPUT_MODE_SWITCH) {
                  str = SWITCH_MANUFACTURER;
++            } else if (output_mode == USB_OUTPUT_MODE_STEAM) {
++                str = "Valve Software";
 +            } else if (output_mode == USB_OUTPUT_MODE_SWITCH_PRO) {
 +                str = "JoypadOS SC2";
 +            } else if (output_mode == USB_OUTPUT_MODE_SETUP) {
@@ -394,10 +416,12 @@ index 27df7636..b7229a17 100644
              } else if (output_mode == USB_OUTPUT_MODE_PS3) {
                  str = PS3_MANUFACTURER;
              } else if (output_mode == USB_OUTPUT_MODE_PSCLASSIC) {
-@@ -2232,6 +2347,10 @@ uint16_t const *tud_descriptor_string_cb(uint8_t index, uint16_t langid)
+@@ -2232,6 +2368,12 @@ uint16_t const *tud_descriptor_string_cb(uint8_t index, uint16_t langid)
                  str = XINPUT_PRODUCT;
              } else if (output_mode == USB_OUTPUT_MODE_SWITCH) {
                  str = SWITCH_PRODUCT;
++            } else if (output_mode == USB_OUTPUT_MODE_STEAM) {
++                str = "Steam Controller";
 +            } else if (output_mode == USB_OUTPUT_MODE_SWITCH_PRO) {
 +                str = "Pro Controller";
 +            } else if (output_mode == USB_OUTPUT_MODE_SETUP) {
@@ -405,7 +429,7 @@ index 27df7636..b7229a17 100644
              } else if (output_mode == USB_OUTPUT_MODE_PS3) {
                  str = PS3_PRODUCT;
              } else if (output_mode == USB_OUTPUT_MODE_PSCLASSIC) {
-@@ -2301,6 +2420,11 @@ uint8_t const *tud_hid_descriptor_report_cb(uint8_t itf)
+@@ -2301,6 +2443,11 @@ uint8_t const *tud_hid_descriptor_report_cb(uint8_t itf)
      if (output_mode == USB_OUTPUT_MODE_SWITCH) {
          return switch_report_descriptor;
      }
@@ -417,7 +441,7 @@ index 27df7636..b7229a17 100644
      if (output_mode == USB_OUTPUT_MODE_PS3) {
          return ps3_report_descriptor;
      }
-@@ -2346,6 +2470,8 @@ uint16_t tud_hid_get_report_cb(uint8_t itf, uint8_t report_id, hid_report_type_t
+@@ -2346,6 +2493,8 @@ uint16_t tud_hid_get_report_cb(uint8_t itf, uint8_t report_id, hid_report_type_t
          return 0;
      }
  
@@ -426,7 +450,7 @@ index 27df7636..b7229a17 100644
      // PS3 feature reports: delegate to mode interface
      if (output_mode == USB_OUTPUT_MODE_PS3) {
          const usbd_mode_t* mode = usbd_modes[USB_OUTPUT_MODE_PS3];
-@@ -2428,6 +2554,15 @@ void tud_hid_set_report_cb(uint8_t itf, uint8_t report_id, hid_report_type_t rep
+@@ -2428,6 +2577,15 @@ void tud_hid_set_report_cb(uint8_t itf, uint8_t report_id, hid_report_type_t rep
          return;
      }
  
@@ -442,7 +466,7 @@ index 27df7636..b7229a17 100644
      // PS3 output/feature reports: delegate to mode interface
      if (output_mode == USB_OUTPUT_MODE_PS3) {
          const usbd_mode_t* mode = usbd_modes[USB_OUTPUT_MODE_PS3];
-@@ -2521,6 +2656,15 @@ usbd_class_driver_t const* usbd_app_driver_get_cb(uint8_t* driver_count)
+@@ -2521,6 +2679,18 @@ usbd_class_driver_t const* usbd_app_driver_get_cb(uint8_t* driver_count)
              return tud_xinput_class_driver();
  #endif
  
@@ -450,6 +474,9 @@ index 27df7636..b7229a17 100644
 +        case USB_OUTPUT_MODE_SETUP:
 +            *driver_count = 1;
 +            return setup_mode.get_class_driver();
++        case USB_OUTPUT_MODE_STEAM:
++            *driver_count = 1;
++            return steam_mode.get_class_driver();
 +        case USB_OUTPUT_MODE_DUALSENSE:
 +            *driver_count = 1;
 +            return ps5_pc_mode.get_class_driver();
@@ -458,7 +485,7 @@ index 27df7636..b7229a17 100644
          case USB_OUTPUT_MODE_XBONE: {
              const usbd_mode_t* mode = usbd_modes[USB_OUTPUT_MODE_XBONE];
              if (mode && mode->get_class_driver) {
-@@ -2554,6 +2698,9 @@ usbd_class_driver_t const* usbd_app_driver_get_cb(uint8_t* driver_count)
+@@ -2554,6 +2724,9 @@ usbd_class_driver_t const* usbd_app_driver_get_cb(uint8_t* driver_count)
  bool tud_vendor_control_xfer_cb(uint8_t rhport, uint8_t stage,
                                   tusb_control_request_t const* request)
  {
@@ -469,50 +496,53 @@ index 27df7636..b7229a17 100644
          return tud_xbone_vendor_control_xfer_cb(rhport, stage, request);
      }
 diff --git a/src/usb/usbd/usbd.h b/src/usb/usbd/usbd.h
-index 9114f75c..5a43e46b 100644
+index 9114f75c..ac0a0f9d 100644
 --- a/src/usb/usbd/usbd.h
 +++ b/src/usb/usbd/usbd.h
-@@ -35,6 +35,8 @@ typedef enum {
+@@ -35,6 +35,9 @@ typedef enum {
      USB_OUTPUT_MODE_GBA_LINK,           // GBA Link Cable bridge for Dolphin (USB vendor)
      USB_OUTPUT_MODE_DUALSENSE,          // Wired USB DualSense for PC/Steam (DS5Dongle-style); NOT PS5 (see P5General)
      USB_OUTPUT_MODE_PS5,                // PlayStation 5 native via a P5General auth dongle on the USB host
 +    USB_OUTPUT_MODE_SWITCH_PRO,         // Nintendo Switch Pro Controller over USB (gyro + rumble)
 +    USB_OUTPUT_MODE_SETUP,              // WebUSB settings interface for the companion app
++    USB_OUTPUT_MODE_STEAM,              // Steam Controller passed through unchanged
      USB_OUTPUT_MODE_COUNT
  } usb_output_mode_t;
  
 diff --git a/src/usb/usbd/usbd_mode.h b/src/usb/usbd/usbd_mode.h
-index 38ba9c05..db62453b 100644
+index 38ba9c05..dc1620d7 100644
 --- a/src/usb/usbd/usbd_mode.h
 +++ b/src/usb/usbd/usbd_mode.h
-@@ -123,6 +123,11 @@ extern const usbd_mode_t sinput_mode;
+@@ -123,6 +123,12 @@ extern const usbd_mode_t sinput_mode;
  extern const usbd_mode_t xinput_mode;
  #endif
  extern const usbd_mode_t switch_mode;
 +extern const usbd_mode_t switch_pro_mode;
 +extern const usbd_mode_t setup_mode;
 +extern const usbd_mode_t ps5_pc_mode;
++extern const usbd_mode_t steam_mode;
 +const uint8_t* setup_mode_bos(void);
 +bool setup_mode_control(uint8_t rhport, uint8_t stage, tusb_control_request_t const* r);
  extern const usbd_mode_t ps3_mode;
  // PS3 auth feature report handler (called from tud_hid_set_report_cb)
  void ps3_mode_set_feature_report(uint8_t report_id, const uint8_t* buffer, uint16_t bufsize);
 diff --git a/src/usb/usbh/hid/devices/vendors/valve/steam_controller_2.c b/src/usb/usbh/hid/devices/vendors/valve/steam_controller_2.c
-index 8190bb97..dea9b579 100644
+index 8190bb97..e97ac095 100644
 --- a/src/usb/usbh/hid/devices/vendors/valve/steam_controller_2.c
 +++ b/src/usb/usbh/hid/devices/vendors/valve/steam_controller_2.c
-@@ -28,6 +28,10 @@
+@@ -28,6 +28,11 @@
  #include "usb/usbh/hid/hid_registry.h"  // device_interfaces[], CONTROLLER_KEYBOARD/MOUSE
  #include "platform/platform.h"          // platform_time_ms (lizard heartbeat)
  #include "tusb.h"
 +#ifdef CONFIG_SC2_SWITCHER
 +#include "sc2_map.h"
 +#include "usb/usbd/usbd.h"
++#include "usb/usbd/modes/steam_mode.h"
 +#endif
  #include <stdio.h>
  #include <string.h>
  
-@@ -77,7 +81,7 @@ static inline uint16_t sc2_pad_y(int16_t v) { return (uint16_t)(32767 - (int32_t
+@@ -77,7 +82,7 @@ static inline uint16_t sc2_pad_y(int16_t v) { return (uint16_t)(32767 - (int32_t
  
  static uint8_t prev_buttons_lo[CFG_TUH_DEVICE_MAX + 1][CFG_TUH_HID];
  static uint32_t last_lizard_ms[CFG_TUH_DEVICE_MAX + 1][CFG_TUH_HID];
@@ -521,7 +551,7 @@ index 8190bb97..dea9b579 100644
  static uint32_t last_rumble_ms[CFG_TUH_DEVICE_MAX + 1][CFG_TUH_HID];
  static uint8_t  batt_level[CFG_TUH_DEVICE_MAX + 1][CFG_TUH_HID];    // 0-100, 0=unknown
  static bool     batt_charging[CFG_TUH_DEVICE_MAX + 1][CFG_TUH_HID];
-@@ -89,6 +93,21 @@ static uint8_t  logged_report_id[CFG_TUH_DEVICE_MAX + 1][CFG_TUH_HID];
+@@ -89,6 +94,21 @@ static uint8_t  logged_report_id[CFG_TUH_DEVICE_MAX + 1][CFG_TUH_HID];
  // rumble must be re-sent on an interval (SDL uses 40ms).
  #define SC2_RUMBLE_RESEND_MS 40
  
@@ -543,7 +573,7 @@ index 8190bb97..dea9b579 100644
  // --- DeviceInterface callbacks --------------------------------------------
  
  static bool sc2_is_device(uint16_t vid, uint16_t pid) {
-@@ -106,8 +125,22 @@ static bool sc2_is_device(uint16_t vid, uint16_t pid) {
+@@ -106,8 +126,22 @@ static bool sc2_is_device(uint16_t vid, uint16_t pid) {
  // because the firmware re-enables lizard mode on its own; re-sending the IMU bit is
  // harmless. Static buffer outlives the async control transfer. (Ref: SDL3 /
  // CouchTurtle/sc2-research.)
@@ -567,7 +597,7 @@ index 8190bb97..dea9b579 100644
      memset(settings, 0, sizeof(settings));
      settings[0] = 0x87;  // ID_SET_SETTINGS_VALUES
      settings[1] = 0x06;  // payload length: 2 settings x 3 bytes
-@@ -117,8 +150,8 @@ static void sc2_disable_lizard(uint8_t dev_addr, uint8_t instance) {
+@@ -117,8 +151,8 @@ static void sc2_disable_lizard(uint8_t dev_addr, uint8_t instance) {
      settings[5] = 0x30;  // SETTING_GYRO
      settings[6] = 0x18;  // SEND_RAW_ACCEL (0x08) | SEND_RAW_GYRO (0x10)
      settings[7] = 0x00;  // value HI
@@ -578,17 +608,20 @@ index 8190bb97..dea9b579 100644
  }
  
  static bool sc2_init(uint8_t dev_addr, uint8_t instance) {
-@@ -134,6 +167,9 @@ static bool sc2_init(uint8_t dev_addr, uint8_t instance) {
+@@ -134,6 +168,12 @@ static bool sc2_init(uint8_t dev_addr, uint8_t instance) {
  }
  
  static void sc2_unmount(uint8_t dev_addr, uint8_t instance) {
 +#ifdef CONFIG_SC2_SWITCHER
 +    if (native_ms[dev_addr][instance]) { native_ms[dev_addr][instance] = 0; sc2_neutral(dev_addr, instance); }
 +#endif
++#ifdef CONFIG_SC2_SWITCHER
++    steam_mode_unmount(dev_addr);
++#endif
      printf("[SC2] unmounted dev_addr=%u instance=%u\n", dev_addr, instance);
      prev_buttons_lo[dev_addr][instance] = 0;
  #if SC2_DEBUG
-@@ -146,8 +182,9 @@ static void sc2_unmount(uint8_t dev_addr, uint8_t instance) {
+@@ -146,8 +186,9 @@ static void sc2_unmount(uint8_t dev_addr, uint8_t instance) {
  // through); gain stays 0 dB. It is an OUTPUT report — sent on the vendor interface's
  // interrupt-OUT endpoint (a FEATURE SET_REPORT is accepted but silently ignored).
  // Ref: SDL src/joystick/hidapi/SDL_hidapi_steam_triton.c.
@@ -600,7 +633,7 @@ index 8190bb97..dea9b579 100644
      // payload after the report id (tuh_hid_send_report prepends 0x80):
      // type, intensity_u16, left.speed_u16, left.gain, right.speed_u16, right.gain
      uint8_t p[9];
-@@ -155,7 +192,7 @@ static void sc2_send_rumble(uint8_t dev_addr, uint8_t instance, uint8_t intensit
+@@ -155,7 +196,7 @@ static void sc2_send_rumble(uint8_t dev_addr, uint8_t instance, uint8_t intensit
      p[1] = 0x00; p[2] = 0x00;                              // intensity (unused)
      p[3] = (uint8_t)(speed & 0xFF); p[4] = (uint8_t)(speed >> 8);   // left.speed
      p[5] = 0x00;                                            // left.gain (0 dB)
@@ -609,7 +642,17 @@ index 8190bb97..dea9b579 100644
      p[8] = 0x00;                                            // right.gain (0 dB)
      // The SC2 vendor interface has an interrupt-OUT endpoint, so the output report
      // goes there. Fall back to a control OUTPUT SET_REPORT if it is ever absent.
-@@ -175,18 +212,37 @@ static void sc2_task(uint8_t dev_addr, uint8_t instance,
+@@ -167,6 +208,9 @@ static void sc2_send_rumble(uint8_t dev_addr, uint8_t instance, uint8_t intensit
+ 
+ static void sc2_task(uint8_t dev_addr, uint8_t instance,
+                      device_output_config_t *config) {
++#ifdef CONFIG_SC2_SWITCHER
++    if (usbd_get_mode() == USB_OUTPUT_MODE_STEAM) return;     // steam_mode.c drives it
++#endif
+     // Only the vendor interface (protocol NONE) accepts settings/haptic reports.
+     if (tuh_hid_interface_protocol(dev_addr, instance) != HID_ITF_PROTOCOL_NONE) {
+         return;
+@@ -175,18 +219,37 @@ static void sc2_task(uint8_t dev_addr, uint8_t instance,
  
      // Lizard-disable heartbeat — the firmware re-enables lizard mode on its own,
      // so re-send on an interval to keep the native gamepad stream alive.
@@ -652,7 +695,18 @@ index 8190bb97..dea9b579 100644
          last_rumble_ms[dev_addr][instance] = now;
      }
      last_rumble[dev_addr][instance] = rumble;
-@@ -214,6 +270,26 @@ static void sc2_process(uint8_t dev_addr, uint8_t instance,
+@@ -204,6 +267,10 @@ static void sc2_process(uint8_t dev_addr, uint8_t instance,
+     }
+ #endif
+ 
++#ifdef CONFIG_SC2_SWITCHER
++    const bool steam = usbd_get_mode() == USB_OUTPUT_MODE_STEAM;
++    if (steam) steam_mode_input(dev_addr, instance, report, len);
++#endif
+     // Battery status (0x43, TritonBatteryStatus_t): byte 1 = charge state
+     // (0 reset, 1 discharging, 2 charging, 3 src-validate, 4 charge-done),
+     // byte 2 = level 0-100. Cache it and attach to the next 0x42 input event.
+@@ -214,6 +281,26 @@ static void sc2_process(uint8_t dev_addr, uint8_t instance,
          return;
      }
  
@@ -679,7 +733,7 @@ index 8190bb97..dea9b579 100644
      // The SC2 vendor interface emits report ID 0x45. Anything else is a lizard
      // report from the kbd/mouse interfaces (which we claimed by VID/PID). Forward
      // those to the generic handlers so lizard mode still drives gamepad output —
-@@ -230,6 +306,7 @@ static void sc2_process(uint8_t dev_addr, uint8_t instance,
+@@ -230,6 +317,7 @@ static void sc2_process(uint8_t dev_addr, uint8_t instance,
      if (len < SC2_MIN_REPORT_LEN) {
          return;  // native report but truncated
      }
@@ -687,7 +741,7 @@ index 8190bb97..dea9b579 100644
  
      // --- Buttons (0x42 TritonMTUFull_t; byte 0x02-0x05, bit = byte*8+n) ---
      uint32_t buttons = 0;
-@@ -263,10 +340,10 @@ static void sc2_process(uint8_t dev_addr, uint8_t instance,
+@@ -263,10 +351,10 @@ static void sc2_process(uint8_t dev_addr, uint8_t instance,
      // 0x18/0x1a, touch = byte 0x04 bit5 (bitpos 37).
      bool lpad_touch = sc2_bit(report, 41);
      bool rpad_touch = sc2_bit(report, 37);
@@ -702,7 +756,7 @@ index 8190bb97..dea9b579 100644
      bool has_touch = (lpad_touch || rpad_touch);
  
      // --- Sticks (int16 LE ±32767; Valve +Y = up → invert to HID 0=up) ----
-@@ -308,7 +385,11 @@ static void sc2_process(uint8_t dev_addr, uint8_t instance,
+@@ -308,7 +396,11 @@ static void sc2_process(uint8_t dev_addr, uint8_t instance,
          .accel = {accel_x, accel_z, imu_negate_s16(accel_y)},
          .gyro  = {gyro_x,  gyro_z,  imu_negate_s16(gyro_y)},
          .gyro_range  = 2000,
@@ -714,7 +768,7 @@ index 8190bb97..dea9b579 100644
          .battery_level = batt_level[dev_addr][instance],
          .battery_charging = batt_charging[dev_addr][instance],
          .has_touch = has_touch,
-@@ -317,6 +398,11 @@ static void sc2_process(uint8_t dev_addr, uint8_t instance,
+@@ -317,6 +409,12 @@ static void sc2_process(uint8_t dev_addr, uint8_t instance,
              { .x = (uint16_t)rpad_x, .y = (uint16_t)rpad_y, .active = rpad_touch },
          },
      };
@@ -722,7 +776,30 @@ index 8190bb97..dea9b579 100644
 +    uint32_t raw = (uint32_t)report[2] | (uint32_t)report[3] << 8 |
 +                   (uint32_t)report[4] << 16 | (uint32_t)report[5] << 24;
 +    sc2_map_apply(&event, raw, (int)usbd_get_mode(), platform_time_ms());
++    if (steam) return;
 +#endif
      router_submit_input(&event);
  
      prev_buttons_lo[dev_addr][instance] = (uint8_t)(buttons & 0xFF);
+diff --git a/src/usb/usbh/hid/hid.c b/src/usb/usbh/hid/hid.c
+index dc7c8169..ba529878 100644
+--- a/src/usb/usbh/hid/hid.c
++++ b/src/usb/usbh/hid/hid.c
+@@ -1,4 +1,7 @@
+ // hid.c - HID protocol handler (TinyUSB HID host callbacks)
++#ifdef CONFIG_SC2_SWITCHER
++#include "usb/usbd/modes/steam_mode.h"
++#endif
+ #include "tusb.h"
+ #include <stdio.h>
+ #include "core/buttons.h"
+@@ -185,6 +188,9 @@ dev_type_t get_dev_type(uint8_t dev_addr, uint8_t instance, uint8_t const* desc_
+ void tuh_hid_mount_cb(uint8_t dev_addr, uint8_t instance, uint8_t const* desc_report, uint16_t desc_len)
+ {
+   printf("HID device address = %d, instance = %d is mounted\r\n", dev_addr, instance);
++#ifdef CONFIG_SC2_SWITCHER
++  steam_mode_mount(dev_addr, instance, desc_report, desc_len);
++#endif
+ 
+   dev_type_t dev_type = get_dev_type(dev_addr, instance, desc_report, desc_len);
+   devices[dev_addr].instances[instance].type = dev_type;

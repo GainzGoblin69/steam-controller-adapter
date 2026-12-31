@@ -1,7 +1,7 @@
 // Talks to the adapter in setup mode over WebUSB (EP0 vendor requests only).
 export const VID = 0xcafe, PID = 0x5c2a;
 export const CFG_VERSION = 2, CFG_SIZE = 152, PROFILE_AT = [8, 56, 104], PROFILE_SIZE = 48;
-export const MODE = { XBOX: 2, SWITCH: 17, PS5: 15, SWITCH_BASIC: 5 };
+export const MODE = { XBOX: 2, SWITCH: 17, PS5: 15, STEAM: 19, SWITCH_BASIC: 5 };
 const BOOTLOADER = 0xb007;
 const R = { INFO: 1, GET: 2, SET: 3, SAVE: 4, STATUS: 5, LIVE: 6, LEAVE: 7, RUMBLE: 8 };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -28,7 +28,7 @@ export function encode(s) {
 }
 export function check(s) {
   const int = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
-  return !!s && int(s.startMode, 0, 3) && Array.isArray(s.p) && s.p.length === 3 && s.p.every(p =>
+  return !!s && int(s.startMode, 0, 4) && Array.isArray(s.p) && s.p.length === 3 && s.p.every(p =>
     p && Array.isArray(p.map) && p.map.length === 28 && p.map.every(v => int(v, 0, 18)) &&
     int(p.lpadMode, 0, 5) && int(p.rpadMode, 0, 5) && int(p.lpadSens, 10, 200) && int(p.rpadSens, 10, 200) &&
     int(p.lDead, 0, 50) && int(p.rDead, 0, 50) && int(p.trigger, 1, 100) && int(p.rumble, 0, 200) &&
@@ -75,6 +75,7 @@ export class Adapter {
       modes: v.getUint32(10, true), firmware: txt(16, 16) };
     return this.info;
   }
+  can(mode) { return !!(this.info.modes >>> mode & 1); }
   get outdated() { return this.info.proto === 1 && this.info.cfgVersion < CFG_VERSION; }
   get compatible() { return this.info.proto === 1 && this.info.cfgVersion === CFG_VERSION && this.info.cfgSize === CFG_SIZE; }
   async read() { return decode(await this._in(R.GET, CFG_SIZE)); }

@@ -1,7 +1,7 @@
 import { Adapter, MODE, decode, encode, check, defaults } from './device.js';
 import { Updater, askUpdater, knownUpdater, sha256, soon } from './updater.js';
 
-export const APP_VERSION = '1.1.1';
+export const APP_VERSION = '1.2.0';
 const $ = s => document.querySelector(s), main = $('#main'), sheet = $('#sheet');
 const store = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch {} } };
 const clone = o => JSON.parse(JSON.stringify(o)), same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -128,10 +128,11 @@ function renderAdapter() {
   main.innerHTML = `
   <h2>Finish and play</h2>
   <p>Saves your changes and sets which system the adapter is ready for. Then unplug it from this phone and plug it in there.</p>
-  <div class="actions">${[[MODE.SWITCH, 'Use with Switch 2'], [MODE.XBOX, 'Use with PC as Xbox'], [MODE.PS5, 'Use with PC as PS5']].map(([m, t]) => `<button type="button" class="go" data-leave="${m}" ${dev ? '' : 'disabled'}>${t}</button>`).join('')}</div>
-  <p class="soft small">While playing, hold all four back buttons with Y for Switch 2, X for Xbox, B for PS5, or A for this setup.</p>
+  <div class="actions">${[[MODE.SWITCH, 'Use with Switch 2'], [MODE.XBOX, 'Use with PC as Xbox'], [MODE.PS5, 'Use with PC as PS5'], [MODE.STEAM, 'Use with Steam']].filter(([m]) => !dev || dev.can(m)).map(([m, t]) => `<button type="button" class="go" data-leave="${m}" ${dev ? '' : 'disabled'}>${t}</button>`).join('')}</div>
+  <p class="soft small">While playing, hold all four back buttons with Y for Switch 2, X for Xbox, B for PS5, the Steam button for Steam, or A for this setup.</p>
   <p class="soft small">Pick PS5 for PC games that support a PS5 controller, and Xbox for the rest. If you launch a game through Steam, turn off Steam Input for it so the game sees the PS5 controller itself.</p>
-  <div class="setting"><label for="start"><b>When it gets power, start as</b></label><select id="start">${['Whatever was used last', 'PC as Xbox', 'Switch 2', 'PC as PS5'].map((t, i) => `<option value="${i}" ${cur.startMode === i ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
+  <p class="soft small">Use with Steam passes your controller through untouched. Steam's own settings apply there, not the ones in this app.</p>
+  <div class="setting"><label for="start"><b>When it gets power, start as</b></label><select id="start">${['Whatever was used last', 'PC as Xbox', 'Switch 2', 'PC as PS5', 'Steam'].map((t, i) => i === 4 && dev && !dev.can(MODE.STEAM) ? '' : `<option value="${i}" ${cur.startMode === i ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
   <h2>Updates</h2>
   <p id="fwline">${fw ? `The adapter has firmware ${esc(fw)}. ` : ''}${newer ? `<b>Version ${esc(bundled.version)} is ready to install.</b>` : fw && bundled ? 'That is the newest version this app has.' : ''}</p>
   <div class="actions"><button type="button" id="update" ${dev && bundled ? '' : 'disabled'} class="${newer ? 'go' : ''}">${newer ? 'Update adapter' : 'Reinstall firmware'}</button>
@@ -334,7 +335,7 @@ document.addEventListener('click', async e => {
   if (d.view) { view = d.view; render(); scrollTo(0, 0); }
   else if (d.profile) { profile = +d.profile; store.set('profile', profile); render(); }
   else if (d.key) chooseOutput(+d.key);
-  else if (d.leave) { if (!(await saveNow())) return; const m = +d.leave; busy = true; await dev.leave(m).catch(() => {}); await dev.close(); dev = null; cur = saved = null; busy = false; render(); toast(`Ready for ${m === MODE.SWITCH ? 'Switch 2' : 'your PC'}. You can unplug it now.`); }
+  else if (d.leave) { if (!(await saveNow())) return; const m = +d.leave; busy = true; await dev.leave(m).catch(() => {}); await dev.close(); dev = null; cur = saved = null; busy = false; render(); toast(`Ready for ${m === MODE.SWITCH ? 'Switch 2' : m === MODE.STEAM ? 'Steam' : 'your PC'}. You can unplug it now.`); }
   else switch (t.id) {
     case 'connect': try { await reconnect(await Adapter.ask()); } catch (x) { if (x?.name !== 'NotFoundError') $('#err').textContent = explain(x); else $('#err').textContent = 'No adapter was chosen. If the list was empty, check that its light is blue-green and the cable carries data.'; } break;
     case 'status': if (demo) { if (!keep) { cur = saved = null; demo = false; } else { demo = false; cur = saved = null; } render(); } break;

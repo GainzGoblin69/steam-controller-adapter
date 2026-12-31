@@ -150,14 +150,15 @@ void sc2_map_apply(input_event_t* ev, uint32_t raw, int mode, uint32_t now)
         .pad = { ev->touch[0].x, ev->touch[0].y, ev->touch[1].x, ev->touch[1].y },
     };
 
-    // --- Mode change: all four back buttons + X (Xbox) / Y (Switch) / B (PS5) / A (setup).
+    // --- Mode change: all four back buttons + X (Xbox) / Y (Switch) / B (PS5) / Steam (Steam) / A (setup).
     // Always the physical buttons, whatever they are mapped to.
-    const uint32_t pick = src & (S(SRC_X) | S(SRC_Y) | S(SRC_B) | S(SRC_A));
+    const uint32_t pick = src & (S(SRC_X) | S(SRC_Y) | S(SRC_B) | S(SRC_A) | S(SRC_STEAM));
     if ((src & PADDLES) == PADDLES) {
         chord = true;
         int want = pick == S(SRC_X) ? USB_OUTPUT_MODE_XINPUT
                  : pick == S(SRC_Y) ? USB_OUTPUT_MODE_SWITCH_PRO
                  : pick == S(SRC_B) ? USB_OUTPUT_MODE_DUALSENSE
+                 : pick == S(SRC_STEAM) ? USB_OUTPUT_MODE_STEAM
                  : pick == S(SRC_A) ? USB_OUTPUT_MODE_SETUP : -1;
         static int last_want = -1;
         if (want < 0 || want != last_want) { combo_since = now ? now : 1; }
@@ -170,9 +171,10 @@ void sc2_map_apply(input_event_t* ev, uint32_t raw, int mode, uint32_t now)
     // Swallow buttons until the whole chord is released, so letting go of it
     // can't press anything in the game.
     if (chord) {
-        if (src & (PADDLES | S(SRC_X) | S(SRC_Y) | S(SRC_B) | S(SRC_A))) { ev->buttons = 0; ev->touch[0].active = ev->touch[1].active = false; lp.down = rp.down = false; return; }
+        if (src & (PADDLES | S(SRC_X) | S(SRC_Y) | S(SRC_B) | S(SRC_A) | S(SRC_STEAM))) { ev->buttons = 0; ev->touch[0].active = ev->touch[1].active = false; lp.down = rp.down = false; return; }
         chord = false;
     }
+    if (mode == USB_OUTPUT_MODE_STEAM) return;   // passed through separately
     if (mode == USB_OUTPUT_MODE_SETUP) return;   // shown in the app, sent nowhere
 
     const sc2_profile_t* p = profile(mode);
