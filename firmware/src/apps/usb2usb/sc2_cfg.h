@@ -8,7 +8,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 
-#define SC2_FW_VERSION  "1.2.0"
+#define SC2_FW_VERSION  "1.2.1"
 #define SC2_CFG_VERSION 2   // 2: added the PS5 layout and touchpad pad modes
 
 // Physical inputs (index into map[])

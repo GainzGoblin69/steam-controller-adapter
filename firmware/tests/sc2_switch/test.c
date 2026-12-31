@@ -133,7 +133,7 @@ int main(void){
  S->map[SRC_L4]=OUT_BOTTOM;sc2_cfg.p[PROFILE_SWITCH].map[SRC_L4]=OUT_TOP;S->gyro_yaw=50;feed(0x45,z);
  for(int i=0;i<32;i++){r=z;r.b=1u<<i;r.g[2]=2000;feed(0x45,r);if(sc2_live.pressed==1u<<SRC_L4)break;}CHECK(ev.buttons==JP_BUTTON_B1,"back button remap %x",ev.buttons);CHECK(ev.gyro[1]==1000,"gyro speed %d",ev.gyro[1]);
  feed(0x45,z);MODE=USB_OUTPUT_MODE_XINPUT;r=z;r.b=P4|2;feed(0x45,r);T+=700;feed(0x45,r);CHECK(sc2_map_take_mode_request()==USB_OUTPUT_MODE_DUALSENSE,"-> PS5");feed(0x45,z);
- r=z;r.b=P4|0x10000;feed(0x45,r);T+=700;feed(0x45,r);CHECK(sc2_map_take_mode_request()==USB_OUTPUT_MODE_STEAM,"-> Steam");feed(0x45,z);
+ r=z;r.b=P4|0x10000;feed(0x45,r);T+=700;feed(0x45,r);CHECK(sc2_map_take_mode_request()==-1,"Steam button left alone");feed(0x45,z);r.b=P4|0x2000;feed(0x45,r);T+=700;feed(0x45,r);CHECK(sc2_map_take_mode_request()==USB_OUTPUT_MODE_STEAM,"-> Steam");feed(0x45,z);
  {int n=nev;MODE=USB_OUTPUT_MODE_STEAM;r=z;r.b=1;feed(0x45,r);CHECK(nev==n&&nsteam,"Steam mode bypasses the mapper");r.b=P4|4;feed(0x45,r);T+=700;feed(0x45,r);CHECK(sc2_map_take_mode_request()==USB_OUTPUT_MODE_XINPUT,"leaves Steam mode");feed(0x45,z);MODE=USB_OUTPUT_MODE_XINPUT;}
  // ---- settings from 1.0 ----
  {uint8_t v1[104];sc2_cfg_t d,o;sc2_cfg_defaults(&d);memcpy(v1,&d,104);v1[0]=1;v1[1]=START_SWITCH;v1[8]=OUT_TOP;CHECK(sc2_cfg_upgrade(&o,v1,104),"v1 loads");

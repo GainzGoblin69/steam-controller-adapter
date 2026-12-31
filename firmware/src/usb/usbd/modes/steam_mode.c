@@ -124,7 +124,7 @@ void steam_mode_input(uint8_t d, uint8_t i, const uint8_t* r, uint16_t len)
     if (native && len >= 6) {
         // Keep the mode combo from reaching Steam.
         const uint32_t v = (uint32_t)r[2] | (uint32_t)r[3] << 8 | (uint32_t)r[4] << 16;
-        const uint32_t backs = 0x080 | 0x100 | 0x20000 | 0x40000, combo = backs | 0x1000F;
+        const uint32_t backs = 0x080 | 0x100 | 0x20000 | 0x40000, combo = backs | 0x200F;
         if ((v & backs) == backs) masked = true;
         else if (!(v & combo)) masked = false;
         if (masked) { b[2] = b[3] = 0; b[4] &= 0xF0; }

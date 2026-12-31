@@ -40,11 +40,11 @@ int main(void)
     for (int i = 0; i < 4; i++) steam_mode_mount(3, i, ds, 372); steam_mode_mount(3, 4, kb, 60);
     CHECK(rdesc_len == 372, "descriptor copied %d", rdesc_len);
     run(3000); CHECK(!linked && sets > 5, "asks each slot for native reports (%d)", sets);
-    native(2, 0x601A0); run(2); CHECK(linked && links == 1, "appears once a controller is on");
+    native(2, 0x621A0); run(2); CHECK(linked && links == 1, "appears once a controller is on");
     const uint8_t* c = steam_mode.get_config_descriptor(); CHECK((c[2] | c[3] << 8) == 41 && (c[25] | c[26] << 8) == 372, "config");
     CHECK(drv_open(0, (void*)(c + 9), 32) == 32, "opens");
     // buttons held for the mode change stay hidden until released
-    native(2, 0x701A0 & ~0x20); run(2); CHECK(read_in() == 54 && !inb[2] && !inb[3] && !(inb[4] & 0xF) && inb[10] == 77, "combo hidden");
+    native(2, 0x62180); run(2); CHECK(read_in() == 54 && !inb[2] && !inb[3] && !(inb[4] & 0xF) && inb[10] == 77, "combo hidden");
     native(2, 0); run(1); read_in(); native(2, 0x10001); run(1); CHECK(read_in() == 54 && inb[0] == 0x45 && inb[2] == 1 && inb[4] == 1, "then buttons pass");
     native(2, 0x60180); run(1); read_in(); CHECK(!inb[2] && !inb[3], "combo hidden mid-game"); native(2, 0); run(1); read_in();
     // requests
