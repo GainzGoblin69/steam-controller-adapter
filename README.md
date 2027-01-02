@@ -66,8 +66,17 @@ the button combinations, and controller firmware updates are blocked. Connect th
 
 ## Mouse mode
 
-The right trackpad moves the pointer, the left one scrolls, the right trigger is left click and the left trigger is right
-click. Hold a trigger while sliding to drag. Other buttons do nothing. Speeds are under **Adapter** in the app.
+| Control | Action |
+|---|---|
+| Right trackpad | Move the pointer |
+| Left trackpad | Scroll |
+| Right trigger, left trigger | Left click, right click |
+| B | Back |
+| Left stick up and down | Volume |
+| D-pad left and right | Left and right arrow keys, which most video players use to skip |
+| Right stick | Move the pointer slowly, scroll, arrow keys or nothing: choose under **Adapter** in the app |
+
+Hold a trigger while sliding to drag. Other buttons do nothing.
 
 ## Turning the controller off
 

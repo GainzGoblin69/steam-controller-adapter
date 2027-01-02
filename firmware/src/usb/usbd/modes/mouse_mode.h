@@ -1,5 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 #pragma once
 #include <stdint.h>
-// Movement adds up until the computer collects it. Buttons: 1 left, 2 right.
-void mouse_mode_input(int32_t dx, int32_t dy, int32_t wheel, uint8_t buttons);
+enum { MOUSE_LEFT = 1, MOUSE_RIGHT = 2, MOUSE_BACK = 8 };
+enum { KEY_LEFT = 1, KEY_RIGHT = 2, KEY_UP = 4, KEY_DOWN = 8 };
+typedef struct {
+    int32_t dx, dy, wheel;      // adds up until the computer collects it
+    int32_t volume;             // steps, + = louder; adds up too
+    uint8_t buttons, keys;      // MOUSE_* and KEY_* held right now
+} mouse_input_t;
+void mouse_mode_input(const mouse_input_t* in);

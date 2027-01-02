@@ -99,7 +99,8 @@ bool setup_mode_control(uint8_t rhport, uint8_t stage, tusb_control_request_t co
             .modes = 1u << USB_OUTPUT_MODE_XINPUT | 1u << USB_OUTPUT_MODE_SWITCH_PRO | 1u << USB_OUTPUT_MODE_SWITCH |
                      1u << USB_OUTPUT_MODE_DUALSENSE | 1u << USB_OUTPUT_MODE_STEAM |
                      1u << USB_OUTPUT_MODE_MOUSE |
-                     1u << 31,   // not a mode: has the turn-off timer
+                     1u << 31 |  // not a mode: has the turn-off timer
+                     1u << 30,   // nor this: mouse mode has the right stick setting
             .fw = SC2_FW_VERSION };
         platform_get_unique_id(i.id, sizeof(i.id));
         return reply(rhport, r, &i, sizeof(i)); } break;

@@ -17,6 +17,10 @@
 #define MOUSE_JUMP      16000   // in one report: a new touch, not a slide
 #define CLICK_ON        90      // trigger travel of 255
 #define CLICK_OFF       60
+#define VOLUME_ON       60      // stick, of 127
+#define STICK_DEAD      16
+#define POINTER_PPS     700     // right stick at full tilt, pixels a second at 100 %
+#define SCROLL_PS       25      // and wheel steps a second
 
 sc2_live_t sc2_live = { .lx = 128, .ly = 128, .rx = 128, .ry = 128 };
 
@@ -50,7 +54,7 @@ void sc2_map_disconnected(void)
 {
     memset(&sc2_live, 0, sizeof(sc2_live));
     sc2_live.lx = sc2_live.ly = sc2_live.rx = sc2_live.ry = 128;
-    mouse_mode_input(0, 0, 0, 0);           // never leave a mouse button held
+    mouse_mode_input(&(mouse_input_t){0});  // never leave a mouse button held
 }
 
 static uint32_t isqrt(uint32_t v)
@@ -152,23 +156,68 @@ static void slide(slide_t* s, bool touched, int32_t x, int32_t y, int32_t speed,
     *oy = s->ry / units; s->ry -= *oy * units;
 }
 
-static void mouse(const input_event_t* ev, uint32_t src, bool off)
+static int32_t iabs(int32_t v) { return v < 0 ? -v : v; }
+
+static void mouse(const input_event_t* ev, uint32_t src, uint32_t now, bool off)
 {
     static slide_t move, scroll;
-    static uint8_t held;
-    int32_t dx, dy, sx, sy;
+    static uint8_t held, arrows;
+    static uint32_t last, louder_ms;
+    static int32_t ax, ay, aw;              // parts of a step left over from the right stick
+    mouse_input_t m = {0};
+    if (off) { move.down = scroll.down = false; held = arrows = 0; ax = ay = aw = 0; last = now; mouse_mode_input(&m); return; }
+
     const int32_t ms = sc2_cfg.mouse_speed ? sc2_cfg.mouse_speed : 100, ss = sc2_cfg.scroll_speed ? sc2_cfg.scroll_speed : 100;
-    slide(&move, !off && ev->touch[1].active, ev->touch[1].x, ev->touch[1].y, ms, MOUSE_UNITS, &dx, &dy);
-    slide(&scroll, !off && ev->touch[0].active, ev->touch[0].x, ev->touch[0].y, ss, SCROLL_UNITS, &sx, &sy);
+    const int32_t dt = now - last > 20 ? 20 : (int32_t)(now - last);
+    last = now;
+    int32_t sx, sy;
+    slide(&move, ev->touch[1].active, ev->touch[1].x, ev->touch[1].y, ms, MOUSE_UNITS, &m.dx, &m.dy);
+    slide(&scroll, ev->touch[0].active, ev->touch[0].x, ev->touch[0].y, ss, SCROLL_UNITS, &sx, &sy);
+    m.wheel = sc2_cfg.scroll_flip ? sy : -sy;       // thumb up = wheel up, unless the page should follow it
+
+    // Triggers click; B goes back.
     const uint8_t pull[2] = { ev->analog[ANALOG_R2], ev->analog[ANALOG_L2] };
     for (int i = 0; i < 2; i++) {
-        const bool click = src & (i ? S(SRC_LT) : S(SRC_RT));
-        if (off) held &= (uint8_t)~(1 << i);
-        else if (click || pull[i] >= CLICK_ON) held |= (uint8_t)(1 << i);
+        if ((src & (i ? S(SRC_LT) : S(SRC_RT))) || pull[i] >= CLICK_ON) held |= (uint8_t)(1 << i);
         else if (pull[i] < CLICK_OFF) held &= (uint8_t)~(1 << i);
     }
-    // Thumb up = wheel up, unless the page should follow the thumb.
-    mouse_mode_input(dx, dy, sc2_cfg.scroll_flip ? sy : -sy, held);
+    m.buttons = held | (src & S(SRC_B) ? MOUSE_BACK : 0);
+
+    // D-pad left and right: arrow keys, which video players use to skip.
+    if (src & S(SRC_DL)) m.keys |= KEY_LEFT;
+    if (src & S(SRC_DR)) m.keys |= KEY_RIGHT;
+
+    // Left stick up and down: volume. One step at once, then faster the further it is pushed.
+    const int32_t lx = ev->analog[ANALOG_LX] - 128, ly = ev->analog[ANALOG_LY] - 128;
+    if (iabs(ly) < VOLUME_ON || iabs(ly) < iabs(lx)) louder_ms = 0;
+    else {
+        const int32_t n = iabs(ly) > 127 ? 127 : iabs(ly);
+        const uint32_t gap = (uint32_t)(300 - (n - VOLUME_ON) * 220 / (127 - VOLUME_ON));
+        if (!louder_ms || now - louder_ms >= gap) { m.volume = ly < 0 ? 1 : -1; louder_ms = now ? now : 1; }
+    }
+
+    // Right stick: whatever was chosen in the app.
+    int32_t rx = ev->analog[ANALOG_RX] - 128, ry = ev->analog[ANALOG_RY] - 128;
+    if (iabs(rx) < 6) rx = 0;       // straight stays straight
+    if (iabs(ry) < 6) ry = 0;
+    int32_t len = (int32_t)isqrt((uint32_t)(rx * rx + ry * ry)), n = (len > 127 ? 127 : len) - STICK_DEAD;
+    if (n <= 0) { n = 0; len = 1; ax = ay = aw = 0; }
+    const int32_t curve = n * n * 1000 / ((127 - STICK_DEAD) * (127 - STICK_DEAD));     // 0..1000, gentle near the middle
+    if (sc2_cfg.mouse_rstick == RSTICK_POINTER) {
+        ax += curve * POINTER_PPS / 1000 * rx / len * dt * ms; ay += curve * POINTER_PPS / 1000 * ry / len * dt * ms;
+        const int32_t px = ax / 100000, py = ay / 100000;
+        ax -= px * 100000; ay -= py * 100000; m.dx += px; m.dy += py;
+    } else if (sc2_cfg.mouse_rstick == RSTICK_SCROLL) {
+        aw -= curve * SCROLL_PS / 100 * ry / len * dt * ss;
+        const int32_t w = aw / 1000000; aw -= w * 1000000; m.wheel += w;
+    } else if (sc2_cfg.mouse_rstick == RSTICK_ARROWS) {
+        const bool across = iabs(rx) > iabs(ry);
+        const uint8_t dir = across ? (rx < 0 ? KEY_LEFT : KEY_RIGHT) : (ry < 0 ? KEY_UP : KEY_DOWN);
+        if (len > 80) arrows = dir; else if (len < 55) arrows = 0;
+        m.keys |= arrows;
+    }
+    if (sc2_cfg.mouse_rstick != RSTICK_ARROWS) arrows = 0;
+    mouse_mode_input(&m);
 }
 
 static int16_t scale16(int16_t v, uint8_t pct, bool inv)
@@ -218,10 +267,10 @@ void sc2_map_apply(input_event_t* ev, uint32_t raw, int mode, uint32_t now)
     // Swallow buttons until the whole chord is released, so letting go of it
     // can't press anything in the game.
     if (chord) {
-        if (src & (PADDLES | S(SRC_X) | S(SRC_Y) | S(SRC_B) | S(SRC_A) | S(SRC_DU) | S(SRC_DD))) { if (mode == USB_OUTPUT_MODE_MOUSE) mouse(ev, 0, true); ev->buttons = 0; ev->touch[0].active = ev->touch[1].active = false; lp.down = rp.down = false; return; }
+        if (src & (PADDLES | S(SRC_X) | S(SRC_Y) | S(SRC_B) | S(SRC_A) | S(SRC_DU) | S(SRC_DD))) { if (mode == USB_OUTPUT_MODE_MOUSE) mouse(ev, 0, now, true); ev->buttons = 0; ev->touch[0].active = ev->touch[1].active = false; lp.down = rp.down = false; return; }
         chord = false;
     }
-    if (mode == USB_OUTPUT_MODE_MOUSE) { mouse(ev, src, false); return; }
+    if (mode == USB_OUTPUT_MODE_MOUSE) { mouse(ev, src, now, false); return; }
     if (mode == USB_OUTPUT_MODE_STEAM) return;   // passed through separately
     if (mode == USB_OUTPUT_MODE_SETUP) return;   // shown in the app, sent nowhere
 

@@ -19,7 +19,9 @@ void router_submit_input(const input_event_t*e){ ev=*e;nev++;
   swpro_state_t s={.buttons=e->buttons,.lx=e->analog[0],.ly=e->analog[1],.rx=e->analog[2],.ry=e->analog[3],
    .zl=(e->buttons&JP_BUTTON_L2)!=0,.zr=(e->buttons&JP_BUTTON_R2)!=0,.battery=e->battery_level};
   swpro_set_state(&s); if(e->has_motion) swpro_add_motion(e->accel,e->gyro,e->accel_range,e->gyro_range);}
-static int qx,qy,mw,mb,nmouse;void mouse_mode_input(int32_t x,int32_t y,int32_t w,uint8_t b){qx+=x;qy+=y;mw+=w;mb=b;nmouse++;}
+static int qx,qy,mw,mb,mk,mv;
+#include "usb/usbd/modes/mouse_mode.h"
+void mouse_mode_input(const mouse_input_t*i){qx+=i->dx;qy+=i->dy;mw+=i->wheel;mb=i->buttons;mk=i->keys;mv+=i->volume;}
 static int nsteam;void steam_mode_input(uint8_t a,uint8_t i,const uint8_t*r,uint16_t n){nsteam++;} void steam_mode_unmount(uint8_t a){}
 static int fails; 
 #define CHECK(c,...) do{ if(!(c)){fails++;printf("FAIL %d: ",__LINE__);printf(__VA_ARGS__);puts("");} }while(0)
@@ -158,9 +160,22 @@ int main(void){
  // scroll
  r=z;r.b=LT_;r.lpy=-20000;ZERO;feed(0x45,r);for(int i=0;i<100;i++){r.lpy+=400;feed(0x45,r);}CHECK(mw==8&&!qx&&!qy&&!mb,"thumb up = wheel up %d",mw);
  sc2_cfg.scroll_flip=1;ZERO;for(int i=0;i<50;i++){r.lpy-=400;feed(0x45,r);}CHECK(mw>=3,"flipped %d",mw);sc2_cfg.scroll_flip=0;
- r=z;r.b=0xF|0x3C00;ZERO;feed(0x45,r);CHECK(!mb&&!qx&&!mw,"other buttons do nothing");CHECK(sc2_map_take_mode_request()==-1,"no request");
+ r=z;r.b=0xD|0x2400;ZERO;feed(0x45,r);CHECK(!mb&&!qx&&!mw&&!mk,"other buttons do nothing");
+#define GO(ms) for(int i=0;i<(ms)/4;i++){T+=4;feed(0x45,r);}
+ r=z;r.b=2;feed(0x45,r);CHECK(mb==MOUSE_BACK,"B = back %d",mb);r.b=0;feed(0x45,r);CHECK(!mb,"B released");
+ r.b=0x1000;feed(0x45,r);CHECK(mk==KEY_LEFT,"D-pad left %d",mk);r.b=0x800;feed(0x45,r);CHECK(mk==KEY_RIGHT,"D-pad right %d",mk);r.b=0;feed(0x45,r);CHECK(!mk,"key released");
+ mv=0;r.ly=32767;feed(0x45,r);CHECK(mv==1,"stick up = one step louder at once %d",mv);GO(1000)CHECK(mv>=10&&mv<=14,"held: about 12 a second %d",mv);r.ly=0;GO(100)
+ mv=0;r.ly=-18000;GO(1000)CHECK(mv<=-3&&mv>=-6,"half way down: slower and quieter %d",mv);r.ly=0;GO(100)
+ mv=0;r.ly=12000;r.lx=32767;GO(500)CHECK(!mv,"sideways is not volume");r.lx=3000;r.ly=-4000;GO(500)CHECK(!mv,"drift is not volume");r=z;GO(20)
+ ZERO;r.rx=32767;GO(1000)CHECK(qx>640&&qx<720&&!qy,"right stick: slow pointer %d",qx);ZERO;r.rx=12000;GO(1000)CHECK(qx>20&&qx<90,"gentle near the middle %d",qx);
+ ZERO;r.rx=3000;r.ry=-3000;GO(2000)CHECK(!qx&&!qy,"right stick drift ignored");
+ ZERO;r.rx=0;r.ry=32767;GO(500)CHECK(qy<-300&&!qx,"stick up = pointer up %d",qy);
+ sc2_cfg.mouse_rstick=RSTICK_SCROLL;ZERO;GO(1000)CHECK(mw>=22&&mw<=26&&!qy,"stick scroll up %d",mw);ZERO;r.ry=-32767;GO(1000)CHECK(mw<=-22&&mw>=-26,"stick scroll down %d",mw);
+ sc2_cfg.mouse_rstick=RSTICK_ARROWS;ZERO;GO(8)CHECK(mk==KEY_DOWN&&!qy&&!mw,"arrows %d",mk);r.ry=0;r.rx=-30000;GO(8)CHECK(mk==KEY_LEFT,"arrow left %d",mk);r.rx=-17000;GO(8)CHECK(mk==KEY_LEFT,"steady at the edge");r.rx=0;GO(8)CHECK(!mk,"arrow released");
+ sc2_cfg.mouse_rstick=RSTICK_OFF;ZERO;r.rx=32767;GO(200)CHECK(!qx&&!mk&&!mw,"off");sc2_cfg.mouse_rstick=0;
+ r.b=0x1002;feed(0x45,r);CHECK(mk&&mb,"held");{uint8_t o[2]={0x79,1};sc2_process(1,2,o,2);}CHECK(!mk&&!mb,"controller off lets go of keys");feed(0x45,z);r=z;CHECK(sc2_map_take_mode_request()==-1,"no request");
  r.b=P4|2;feed(0x45,r);T+=700;feed(0x45,r);CHECK(sc2_map_take_mode_request()==USB_OUTPUT_MODE_DUALSENSE,"leaves mouse mode");feed(0x45,z);
- CHECK(nev==n+1,"nothing goes to the gamepad path but the release (%d)",nev-n);}
+ CHECK(nev==n+2,"nothing goes to the gamepad path but the release (%d)",nev-n);}
  {sc2_cfg_t q;sc2_cfg_defaults(&q);q.mouse_speed=251;CHECK(!sc2_cfg_valid(&q),"speed limit");}
  // ---- turn off when unused ----
  for(int m=0;m<2;m++){MODE=m?USB_OUTPUT_MODE_STEAM:USB_OUTPUT_MODE_SWITCH_PRO;int offs=0,at=0;
