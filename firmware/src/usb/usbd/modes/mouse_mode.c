@@ -8,9 +8,9 @@
 
 #define EP_IN 0x81
 
-static int32_t mouse_dx, mouse_dy, mouse_wheel, mouse_volume;
+static int32_t mouse_dx, mouse_dy, mouse_wheel, mouse_volume, mouse_play;
 static uint8_t mouse_buttons, sent_buttons, mouse_keys, sent_keys;
-static bool    mouse_open, volume_down;         // volume_down: a volume key press still has to be let go
+static bool    mouse_open, media_down;          // a media key press still has to be let go
 static uint8_t mouse_buf[16] __attribute__((aligned(4)));
 
 enum { ID_MOUSE = 1, ID_KEYS, ID_MEDIA };
@@ -43,11 +43,11 @@ void mouse_mode_input(const mouse_input_t* in)
     mouse_buttons = in->buttons; mouse_keys = in->keys;
     if (!mouse_open) return;                // don't save up movement for later
     mouse_dx = add(mouse_dx, in->dx); mouse_dy = add(mouse_dy, in->dy);
-    mouse_wheel = add(mouse_wheel, in->wheel); mouse_volume = add(mouse_volume, in->volume);
+    mouse_wheel = add(mouse_wheel, in->wheel); mouse_volume = add(mouse_volume, in->volume); mouse_play = add(mouse_play, in->play);
 }
 
 static void clear(void)
-{ mouse_dx = mouse_dy = mouse_wheel = mouse_volume = 0; sent_buttons = sent_keys = 0; volume_down = false; }
+{ mouse_dx = mouse_dy = mouse_wheel = mouse_volume = mouse_play = 0; sent_buttons = sent_keys = 0; media_down = false; }
 static void init(void) { clear(); mouse_buttons = mouse_keys = 0; }
 
 // Writes the next report that is due and returns its length, 0 if there is none.
@@ -71,10 +71,12 @@ static uint16_t fill(void)
         mouse_dx = mouse_dy = 0; mouse_wheel -= w; sent_buttons = mouse_buttons;
         return 7;
     }
-    if (volume_down || mouse_volume) {      // each step is a press, then a release
+    if (media_down || mouse_play || mouse_volume) {     // each step is a press, then a release
         b[0] = ID_MEDIA;
-        if (!volume_down) { b[1] = mouse_volume > 0 ? HID_USAGE_CONSUMER_VOLUME_INCREMENT : HID_USAGE_CONSUMER_VOLUME_DECREMENT; mouse_volume += mouse_volume > 0 ? -1 : 1; }
-        volume_down = !volume_down;
+        if (media_down) {}
+        else if (mouse_play) { b[1] = HID_USAGE_CONSUMER_PLAY_PAUSE; mouse_play--; }
+        else { b[1] = mouse_volume > 0 ? HID_USAGE_CONSUMER_VOLUME_INCREMENT : HID_USAGE_CONSUMER_VOLUME_DECREMENT; mouse_volume += mouse_volume > 0 ? -1 : 1; }
+        media_down = !media_down;
         return 3;
     }
     return 0;

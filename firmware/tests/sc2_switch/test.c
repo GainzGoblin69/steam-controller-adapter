@@ -19,9 +19,9 @@ void router_submit_input(const input_event_t*e){ ev=*e;nev++;
   swpro_state_t s={.buttons=e->buttons,.lx=e->analog[0],.ly=e->analog[1],.rx=e->analog[2],.ry=e->analog[3],
    .zl=(e->buttons&JP_BUTTON_L2)!=0,.zr=(e->buttons&JP_BUTTON_R2)!=0,.battery=e->battery_level};
   swpro_set_state(&s); if(e->has_motion) swpro_add_motion(e->accel,e->gyro,e->accel_range,e->gyro_range);}
-static int qx,qy,mw,mb,mk,mv;
+static int qx,qy,mw,mb,mk,mv,mp;
 #include "usb/usbd/modes/mouse_mode.h"
-void mouse_mode_input(const mouse_input_t*i){qx+=i->dx;qy+=i->dy;mw+=i->wheel;mb=i->buttons;mk=i->keys;mv+=i->volume;}
+void mouse_mode_input(const mouse_input_t*i){qx+=i->dx;qy+=i->dy;mw+=i->wheel;mb=i->buttons;mk=i->keys;mv+=i->volume;mp+=i->play;}
 static int nsteam;void steam_mode_input(uint8_t a,uint8_t i,const uint8_t*r,uint16_t n){nsteam++;} void steam_mode_unmount(uint8_t a){}
 static int fails; 
 #define CHECK(c,...) do{ if(!(c)){fails++;printf("FAIL %d: ",__LINE__);printf(__VA_ARGS__);puts("");} }while(0)
@@ -90,7 +90,9 @@ int main(void){
  swpro_get_rumble(T+300,&L,&Rr);CHECK(!L,"expiry");
  // SDL amplitude table spot checks (value/65535)
  int tab[][2]={{0x10,2192},{0x20,7698},{0x40,15067},{0x80,30134},{0xa0,42616},{0xc8,65535}};for(int i=0;i<6;i++){mx[3]=tab[i][0];mx[5]=0x40;mx[4]=0;swpro_handle_output(mx,64,T);swpro_get_rumble(T,&L,&Rr);NEAR(L/255.0,tab[i][1]/65535.0,.02);}
- device_output_config_t cfg={.rumble_left=255,.rumble_right=0};nout=0;sc2_task(1,2,&cfg);CHECK(nout==1&&outrep[0]==0x80&&outrep[4]==0xff&&outrep[5]==0xff&&outrep[7]==0&&outrep[8]==0,"rumble L only");
+
+#define FLUSH {uint8_t h_[3];while(sc2_map_haptic(h_))sc2_map_haptic_sent(h_[0]);}
+ FLUSH device_output_config_t cfg={.rumble_left=255,.rumble_right=0};nout=0;sc2_task(1,2,&cfg);CHECK(nout==1&&outrep[0]==0x80&&outrep[4]==0xff&&outrep[5]==0xff&&outrep[7]==0&&outrep[8]==0,"rumble L only");
  cfg.rumble_left=0;sc2_task(1,2,&cfg);CHECK(nout==2&&!outrep[4],"explicit stop");T+=100;sc2_task(1,2,&cfg);CHECK(nout==2,"quiet");
  // heartbeat: retry when busy, alternate forms, only the active slot
  T+=0;feed(0x45,z);nfeat=0;T+=990;busy=1;sc2_task(1,2,&cfg);CHECK(nfeat==0,"busy");busy=0;feed(0x45,z);sc2_task(1,2,&cfg);sc2_task(1,3,&cfg);CHECK(nfeat==1&&feat_inst==2,"active slot only %d",nfeat);
@@ -160,10 +162,24 @@ int main(void){
  // scroll
  r=z;r.b=LT_;r.lpy=-20000;ZERO;feed(0x45,r);for(int i=0;i<100;i++){r.lpy+=400;feed(0x45,r);}CHECK(mw==8&&!qx&&!qy&&!mb,"thumb up = wheel up %d",mw);
  sc2_cfg.scroll_flip=1;ZERO;for(int i=0;i<50;i++){r.lpy-=400;feed(0x45,r);}CHECK(mw>=3,"flipped %d",mw);sc2_cfg.scroll_flip=0;
- r=z;r.b=0xD|0x2400;ZERO;feed(0x45,r);CHECK(!mb&&!qx&&!mw&&!mk,"other buttons do nothing");
+ r=z;r.b=0xD|0xC000;ZERO;feed(0x45,r);CHECK(!mb&&!qx&&!mw&&!mk,"other buttons do nothing");
 #define GO(ms) for(int i=0;i<(ms)/4;i++){T+=4;feed(0x45,r);}
  r=z;r.b=2;feed(0x45,r);CHECK(mb==MOUSE_BACK,"B = back %d",mb);r.b=0;feed(0x45,r);CHECK(!mb,"B released");
  r.b=0x1000;feed(0x45,r);CHECK(mk==KEY_LEFT,"D-pad left %d",mk);r.b=0x800;feed(0x45,r);CHECK(mk==KEY_RIGHT,"D-pad right %d",mk);r.b=0;feed(0x45,r);CHECK(!mk,"key released");
+ // scrubbing: count key presses
+#define TAPS(ms) ({int c=0,o=0;for(int i=0;i<(ms)/4;i++){T+=4;feed(0x45,r);c+=mk&&!o;o=mk;}c;})
+ T+=50;r.b=0x800;int t=TAPS(200);CHECK(t==1,"short press = one step %d",t);r.b=0;TAPS(40);r.b=0x800;t=TAPS(1000);CHECK(t>=4&&t<=5,"first second %d",t);TAPS(3000);t=TAPS(1000);CHECK(t>=11&&t<=13,"up to speed %d",t);r.b=0;t=TAPS(200);CHECK(!t&&!mk,"stops at once");
+ mp=0;r.b=0x2000;GO(500)CHECK(mp==1&&!mk,"D-pad up = play/pause once %d",mp);r.b=0;GO(20)r.b=0x400;GO(500)CHECK(mp==2,"down too %d",mp);r.b=0;GO(20)
+ mp=0;r.b=P4;GO(20)r.b=P4|0x2000;GO(200)r.b=0;GO(20)CHECK(!mp,"combo doesn't play");sc2_map_take_mode_request();
+ // haptics: ticks while sliding, one per wheel step
+#define TK(ms) for(int i=0;i<(ms)/4;i++){T+=4;feed(0x45,r);nout=0;outrep[0]=0;sc2_task(1,2,0);if(nout&&outrep[0]==0x82){if(outrep[1])tr++;else tl++;g=(int8_t)outrep[3];cmd=outrep[2];}}
+ {int tl=0,tr=0,g=0,cmd=0,nev0=nev;FLUSH r=z;r.b=0x200000;r.rpx=-30000;feed(0x45,r);TK(200)CHECK(!tr&&!tl,"landing and resting are silent");for(int i=0;i<150;i++){r.rpx+=400;TK(4)}CHECK(tr>=18&&tr<=20&&!tl&&cmd==1&&g==-2,"pointer ticks %d %d gain %d",tr,cmd,g);
+ r=z;r.b=0x2000000;r.lpy=-20000;tr=0;ZERO;feed(0x45,r);for(int i=0;i<100;i++){r.lpy+=400;TK(4)}CHECK(tl==mw&&tl==8&&!tr,"scroll ticks %d for %d steps",tl,mw);
+ sc2_cfg.pad_haptics=HAPTICS_OFF;tl=0;for(int i=0;i<100;i++){r.lpy-=400;TK(4)}CHECK(!tl,"off is off");sc2_cfg.pad_haptics=0;feed(0x45,z);
+ MODE=USB_OUTPUT_MODE_SWITCH_PRO;tl=tr=0;r=z;r.b=1<<22;TK(400)CHECK(tr==1&&!tl&&cmd==2&&g==2,"pad press clicks once in games %d %d %d",tr,cmd,g);r.b|=1<<26;sc2_cfg.pad_haptics=HAPTICS_STRONG;TK(40)CHECK(tl==1&&g==8,"left, strong %d",g);sc2_cfg.pad_haptics=0;
+ r=z;r.b=0x200000;for(int i=0;i<100;i++){r.rpx+=300;TK(4)}CHECK(tr==1,"no ticks while aiming in games");
+ MODE=USB_OUTPUT_MODE_STEAM;feed(0x45,z);tr=0;r=z;r.b=1<<22;TK(40)CHECK(!tr,"Steam plays its own");MODE=USB_OUTPUT_MODE_MOUSE;feed(0x45,z);nev=nev0;}
+ r=z;
  mv=0;r.ly=32767;feed(0x45,r);CHECK(mv==1,"stick up = one step louder at once %d",mv);GO(1000)CHECK(mv>=10&&mv<=14,"held: about 12 a second %d",mv);r.ly=0;GO(100)
  mv=0;r.ly=-18000;GO(1000)CHECK(mv<=-3&&mv>=-6,"half way down: slower and quieter %d",mv);r.ly=0;GO(100)
  mv=0;r.ly=12000;r.lx=32767;GO(500)CHECK(!mv,"sideways is not volume");r.lx=3000;r.ly=-4000;GO(500)CHECK(!mv,"drift is not volume");r=z;GO(20)

@@ -73,8 +73,11 @@ the button combinations, and controller firmware updates are blocked. Connect th
 | Right trigger, left trigger | Left click, right click |
 | B | Back |
 | Left stick up and down | Volume |
-| D-pad left and right | Left and right arrow keys, which most video players use to skip |
+| D-pad left and right | Scrub through a video: taps the arrow keys, faster the longer you hold |
+| D-pad up or down | Play or pause |
 | Right stick | Move the pointer slowly, scroll, arrow keys or nothing: choose under **Adapter** in the app |
+
+The trackpads tick while you slide and scroll. In the game modes they click when pressed. The strength is under **Adapter**.
 
 Hold a trigger while sliding to drag. Other buttons do nothing.
 

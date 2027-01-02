@@ -19,9 +19,12 @@
 #define CLICK_OFF       60
 #define VOLUME_ON       60      // stick, of 127
 #define STICK_DEAD      16
+#define TICK_UNITS      3000    // pad travel between ticks
+#define TICK_GAP_MS     14
 #define POINTER_PPS     700     // right stick at full tilt, pixels a second at 100 %
 #define SCROLL_PS       25      // and wheel steps a second
 
+static uint8_t haptic[2];               // trackpad haptics waiting, left and right
 sc2_live_t sc2_live = { .lx = 128, .ly = 128, .rx = 128, .ry = 128 };
 
 // Controller bit -> SRC_*. (Bit names per SDL; its VIEW bit acts as Start.)
@@ -54,6 +57,7 @@ void sc2_map_disconnected(void)
 {
     memset(&sc2_live, 0, sizeof(sc2_live));
     sc2_live.lx = sc2_live.ly = sc2_live.rx = sc2_live.ry = 128;
+    haptic[0] = haptic[1] = 0;
     mouse_mode_input(&(mouse_input_t){0});  // never leave a mouse button held
 }
 
@@ -156,23 +160,51 @@ static void slide(slide_t* s, bool touched, int32_t x, int32_t y, int32_t speed,
     *oy = s->ry / units; s->ry -= *oy * units;
 }
 
+// ---- trackpad haptics ----
+enum { HAPTIC_NONE, HAPTIC_TICK, HAPTIC_CLICK };
+static void haptic_add(int side, uint8_t what) { if (what > haptic[side]) haptic[side] = what; }
+bool sc2_map_haptic(uint8_t out[3])
+{
+    static const int8_t gain[HAPTICS_COUNT] = { [HAPTICS_MEDIUM] = -2, [HAPTICS_LIGHT] = -10, [HAPTICS_STRONG] = 4 };    // dB
+    static uint8_t turn;                // both pads get their share
+    if (sc2_cfg.pad_haptics == HAPTICS_OFF) { haptic[0] = haptic[1] = HAPTIC_NONE; return false; }
+    if (!haptic[0] && !haptic[1]) return false;
+    turn = haptic[!turn] ? !turn : turn;
+    out[0] = turn; out[1] = haptic[turn];
+    out[2] = (uint8_t)(gain[sc2_cfg.pad_haptics] + (haptic[turn] == HAPTIC_CLICK ? 4 : 0));
+    return true;
+}
+void sc2_map_haptic_sent(uint8_t side) { haptic[side & 1] = HAPTIC_NONE; }
+
 static int32_t iabs(int32_t v) { return v < 0 ? -v : v; }
 
 static void mouse(const input_event_t* ev, uint32_t src, uint32_t now, bool off)
 {
     static slide_t move, scroll;
-    static uint8_t held, arrows;
-    static uint32_t last, louder_ms;
+    static uint8_t held, arrows, scrub;
+    static uint32_t last, louder_ms, scrub_ms, tap_ms, tick_ms;
+    static int32_t slid;
+    static bool ready, again, play_held;
     static int32_t ax, ay, aw;              // parts of a step left over from the right stick
     mouse_input_t m = {0};
-    if (off) { move.down = scroll.down = false; held = arrows = 0; ax = ay = aw = 0; last = now; mouse_mode_input(&m); return; }
+    // Just switched on by the combo: wait until its buttons are let go.
+    if (!ready && !(src & (PADDLES | S(SRC_DU) | S(SRC_DD)))) ready = !off;
+    if (off || !ready) { scrub = 0; play_held = true; move.down = scroll.down = false; held = arrows = 0; ax = ay = aw = 0; last = now; mouse_mode_input(&m); return; }
 
     const int32_t ms = sc2_cfg.mouse_speed ? sc2_cfg.mouse_speed : 100, ss = sc2_cfg.scroll_speed ? sc2_cfg.scroll_speed : 100;
     const int32_t dt = now - last > 20 ? 20 : (int32_t)(now - last);
     last = now;
     int32_t sx, sy;
+    const slide_t was = move;
     slide(&move, ev->touch[1].active, ev->touch[1].x, ev->touch[1].y, ms, MOUSE_UNITS, &m.dx, &m.dy);
+    if (!was.down || !move.down) slid = 0;
+    else if (iabs(move.x - was.x) <= MOUSE_JUMP && iabs(move.y - was.y) <= MOUSE_JUMP) {
+        const int32_t x = iabs(move.x - was.x), y = iabs(move.y - was.y);
+        slid += x > y ? x + y / 2 : y + x / 2;
+        if (slid >= TICK_UNITS && now - tick_ms >= TICK_GAP_MS) { slid = 0; tick_ms = now; haptic_add(1, HAPTIC_TICK); }
+    }
     slide(&scroll, ev->touch[0].active, ev->touch[0].x, ev->touch[0].y, ss, SCROLL_UNITS, &sx, &sy);
+    if (sy) haptic_add(0, HAPTIC_TICK);             // one per wheel step
     m.wheel = sc2_cfg.scroll_flip ? sy : -sy;       // thumb up = wheel up, unless the page should follow it
 
     // Triggers click; B goes back.
@@ -183,9 +215,21 @@ static void mouse(const input_event_t* ev, uint32_t src, uint32_t now, bool off)
     }
     m.buttons = held | (src & S(SRC_B) ? MOUSE_BACK : 0);
 
-    // D-pad left and right: arrow keys, which video players use to skip.
-    if (src & S(SRC_DL)) m.keys |= KEY_LEFT;
-    if (src & S(SRC_DR)) m.keys |= KEY_RIGHT;
+    // D-pad up or down: play/pause.
+    const bool play = src & (S(SRC_DU) | S(SRC_DD));
+    if (play && !play_held) m.play = 1;
+    play_held = play;
+
+    // D-pad left and right: scrub with arrow-key taps, which video players step by.
+    // Held, the taps come steadily and speed up over three seconds. (The
+    // computer's own key repeat would race through a video.)
+    const uint8_t dir = src & S(SRC_DL) ? KEY_LEFT : src & S(SRC_DR) ? KEY_RIGHT : 0;
+    if (dir != scrub) { scrub = dir; scrub_ms = tap_ms = now; again = false; }
+    if (scrub) {
+        const uint32_t h = now - scrub_ms, gap = !again ? 350 : h < 3000 ? 200 - h * 120 / 3000 : 80;
+        if (now - tap_ms >= gap) { tap_ms = now; again = true; }
+        if (now - tap_ms < 40) m.keys |= scrub;
+    }
 
     // Left stick up and down: volume. One step at once, then faster the further it is pushed.
     const int32_t lx = ev->analog[ANALOG_LX] - 128, ly = ev->analog[ANALOG_LY] - 128;
@@ -212,8 +256,8 @@ static void mouse(const input_event_t* ev, uint32_t src, uint32_t now, bool off)
         const int32_t w = aw / 1000000; aw -= w * 1000000; m.wheel += w;
     } else if (sc2_cfg.mouse_rstick == RSTICK_ARROWS) {
         const bool across = iabs(rx) > iabs(ry);
-        const uint8_t dir = across ? (rx < 0 ? KEY_LEFT : KEY_RIGHT) : (ry < 0 ? KEY_UP : KEY_DOWN);
-        if (len > 80) arrows = dir; else if (len < 55) arrows = 0;
+        const uint8_t to = across ? (rx < 0 ? KEY_LEFT : KEY_RIGHT) : (ry < 0 ? KEY_UP : KEY_DOWN);
+        if (len > 80) arrows = to; else if (len < 55) arrows = 0;
         m.keys |= arrows;
     }
     if (sc2_cfg.mouse_rstick != RSTICK_ARROWS) arrows = 0;
@@ -270,8 +314,14 @@ void sc2_map_apply(input_event_t* ev, uint32_t raw, int mode, uint32_t now)
         if (src & (PADDLES | S(SRC_X) | S(SRC_Y) | S(SRC_B) | S(SRC_A) | S(SRC_DU) | S(SRC_DD))) { if (mode == USB_OUTPUT_MODE_MOUSE) mouse(ev, 0, now, true); ev->buttons = 0; ev->touch[0].active = ev->touch[1].active = false; lp.down = rp.down = false; return; }
         chord = false;
     }
-    if (mode == USB_OUTPUT_MODE_MOUSE) { mouse(ev, src, now, false); return; }
     if (mode == USB_OUTPUT_MODE_STEAM) return;   // passed through separately
+    if (mode == USB_OUTPUT_MODE_MOUSE) { mouse(ev, src, now, false); return; }
+    // The pads have no moving switch, so a press is only felt if it is played back.
+    static uint32_t pads;
+    const uint32_t pressed = src & (S(SRC_LPAD) | S(SRC_RPAD)) & ~pads;
+    pads = src & (S(SRC_LPAD) | S(SRC_RPAD));
+    if (pressed & S(SRC_LPAD)) haptic_add(0, HAPTIC_CLICK);
+    if (pressed & S(SRC_RPAD)) haptic_add(1, HAPTIC_CLICK);
     if (mode == USB_OUTPUT_MODE_SETUP) return;   // shown in the app, sent nowhere
 
     const sc2_profile_t* p = profile(mode);

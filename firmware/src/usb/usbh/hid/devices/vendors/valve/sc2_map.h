@@ -21,6 +21,10 @@ void sc2_map_apply(input_event_t* ev, uint32_t raw, int mode, uint32_t now_ms);
 void sc2_map_disconnected(void);
 // Mode asked for from the controller, once, or -1.
 int sc2_map_take_mode_request(void);
+// Trackpad tick or click waiting to be sent: {side, command, gain} of report 0x82.
+// Call _sent once it went out.
+bool sc2_map_haptic(uint8_t out[3]);
+void sc2_map_haptic_sent(uint8_t side);
 // Rumble strength for the current mode.
 uint8_t sc2_map_rumble(uint8_t v, int mode);
 #endif

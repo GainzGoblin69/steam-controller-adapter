@@ -1,7 +1,7 @@
-import { Adapter, MODE, TIMER, MOUSE_EXTRAS, decode, encode, check, defaults } from './device.js';
+import { Adapter, MODE, TIMER, MOUSE_EXTRAS, HAPTICS, decode, encode, check, defaults } from './device.js';
 import { Updater, askUpdater, knownUpdater, sha256, soon } from './updater.js';
 
-export const APP_VERSION = '1.5.0';
+export const APP_VERSION = '1.6.0';
 const $ = s => document.querySelector(s), main = $('#main'), sheet = $('#sheet');
 const store = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch {} } };
 const clone = o => JSON.parse(JSON.stringify(o)), same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -135,9 +135,11 @@ function renderAdapter() {
   <div class="setting"><label for="start"><b>When it gets power, start as</b></label><select id="start">${['Whatever was used last', 'PC as Xbox', 'Switch 2', 'PC as PS5', 'Steam', 'Mouse'].map((t, i) => i > 3 && dev && !dev.can(i === 4 ? MODE.STEAM : MODE.MOUSE) ? '' : `<option value="${i}" ${cur.startMode === i ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
   ${dev && !dev.can(TIMER) ? '' : `<div class="setting"><label for="idle"><b>Turn the controller off after</b></label><select id="idle">${[...new Set([0, 5, 10, 15, 30, 60, cur.idleOff])].sort((a, b) => a - b).map(n => `<option value="${n}" ${cur.idleOff === n ? 'selected' : ''}>${n ? `${n} minutes without use` : 'Never'}</option>`).join('')}</select>
   <p class="soft small">Saves battery in every mode. Pressing, touching or moving the controller restarts the timer. Not used while it is plugged in by cable.</p></div>`}
+  ${dev && !dev.can(HAPTICS) ? '' : `<div class="setting"><label for="padHaptics"><b>Trackpad feedback</b></label><select id="padHaptics">${[[1, 'Off'], [2, 'Light'], [0, 'Medium'], [3, 'Strong']].map(([v, t]) => `<option value="${v}" ${cur.padHaptics === v ? 'selected' : ''}>${t}</option>`).join('')}</select>
+  <p class="soft small">In games, a click when you press a trackpad. As a mouse, small ticks while you slide or scroll. Steam uses its own.</p></div>`}
   ${dev && !dev.can(MODE.MOUSE) ? '' : `<h2>Mouse</h2>
   <table class="keys"><tbody>${[['Right trackpad', 'Move the pointer'], ['Left trackpad', 'Scroll'], ['Right trigger', 'Left click'], ['Left trigger', 'Right click'],
-    ...(dev && !dev.can(MOUSE_EXTRAS) ? [] : [['B', 'Back'], ['Left stick up, down', 'Volume'], ['D-pad left, right', 'Skip in a video']])].map(([a, b]) => `<tr><th scope="row">${a}</th><td>${b}</td></tr>`).join('')}</tbody></table>
+    ...(dev && !dev.can(MOUSE_EXTRAS) ? [] : [['B', 'Back'], ['Left stick up, down', 'Volume'], ['D-pad left, right', dev && !dev.can(HAPTICS) ? 'Skip in a video' : 'Scrub through a video']]), ...(dev && !dev.can(HAPTICS) ? [] : [['D-pad up, down', 'Play or pause']])].map(([a, b]) => `<tr><th scope="row">${a}</th><td>${b}</td></tr>`).join('')}</tbody></table>
   ${dev && !dev.can(MOUSE_EXTRAS) ? '' : `<div class="setting"><label for="mouseStick"><b>Right stick</b></label><select id="mouseStick">${['Move the pointer slowly', 'Scroll', 'Arrow keys', 'Nothing'].map((t, i) => `<option value="${i}" ${cur.mouseStick === i ? 'selected' : ''}>${t}</option>`).join('')}</select></div>`}
   ${[['mouseSpeed', 'Pointer speed'], ['scrollSpeed', 'Scroll speed']].map(([k, t]) => `<div class="setting"><div class="top"><label for="${k}"><b>${t}</b></label><output id="o-${k}">${cur[k]}%</output></div>
   <input type="range" id="${k}" data-all="${k}" min="10" max="250" step="5" value="${cur[k]}"></div>`).join('')}
@@ -371,12 +373,13 @@ document.addEventListener('change', async e => {
   if (t.dataset.num && t.tagName === 'SELECT') edit(p => p[t.dataset.num] = +t.value);
   else if (t.dataset.inv) edit(p => p.invert ^= +t.dataset.inv);
   else if (t.id === 'letters') edit(p => { const m = t.checked ? [2, 1, 4, 3] : [1, 2, 3, 4]; m.forEach((v, i) => p.map[i] = v); });
+  else if (t.id === 'padHaptics') edit((p, c) => c.padHaptics = +t.value);
   else if (t.id === 'mouseStick') edit((p, c) => c.mouseStick = +t.value);
   else if (t.id === 'scrollFlip') edit((p, c) => c.scrollFlip = +t.checked);
   else if (t.id === 'idle') edit((p, c) => c.idleOff = +t.value);
   else if (t.id === 'start') edit((p, c) => c.startMode = +t.value);
   else if (t.id === 'file' && t.files[0]) {
-    try { const j = JSON.parse(await t.files[0].text()); const s = j?.settings; if (s) { s.idleOff ??= 0; s.mouseSpeed ??= 100; s.scrollSpeed ??= 100; s.scrollFlip ??= 0; s.mouseStick ??= 0; } if (s?.p?.length === 2) s.p.push(defaults().p[2]); if (j?.app !== 'steam-controller-adapter' || !check(s)) throw 0; cur = decode(encode(s)); render(); toast('Backup loaded. Save to put it on the adapter.'); }
+    try { const j = JSON.parse(await t.files[0].text()); const s = j?.settings; if (s) { s.idleOff ??= 0; s.mouseSpeed ??= 100; s.scrollSpeed ??= 100; s.scrollFlip ??= 0; s.mouseStick ??= 0; s.padHaptics ??= 0; } if (s?.p?.length === 2) s.p.push(defaults().p[2]); if (j?.app !== 'steam-controller-adapter' || !check(s)) throw 0; cur = decode(encode(s)); render(); toast('Backup loaded. Save to put it on the adapter.'); }
     catch { toast('That file is not a backup from this app.'); }
     t.value = '';
   }

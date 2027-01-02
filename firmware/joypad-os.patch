@@ -556,7 +556,7 @@ index 38ba9c05..2bf4f6a9 100644
  // PS3 auth feature report handler (called from tud_hid_set_report_cb)
  void ps3_mode_set_feature_report(uint8_t report_id, const uint8_t* buffer, uint16_t bufsize);
 diff --git a/src/usb/usbh/hid/devices/vendors/valve/steam_controller_2.c b/src/usb/usbh/hid/devices/vendors/valve/steam_controller_2.c
-index 8190bb97..bfcca6c2 100644
+index 8190bb97..a657de0b 100644
 --- a/src/usb/usbh/hid/devices/vendors/valve/steam_controller_2.c
 +++ b/src/usb/usbh/hid/devices/vendors/valve/steam_controller_2.c
 @@ -28,6 +28,12 @@
@@ -722,7 +722,7 @@ index 8190bb97..bfcca6c2 100644
      // Only the vendor interface (protocol NONE) accepts settings/haptic reports.
      if (tuh_hid_interface_protocol(dev_addr, instance) != HID_ITF_PROTOCOL_NONE) {
          return;
-@@ -175,18 +260,37 @@ static void sc2_task(uint8_t dev_addr, uint8_t instance,
+@@ -175,21 +260,44 @@ static void sc2_task(uint8_t dev_addr, uint8_t instance,
  
      // Lizard-disable heartbeat — the firmware re-enables lizard mode on its own,
      // so re-send on an interval to keep the native gamepad stream alive.
@@ -765,7 +765,14 @@ index 8190bb97..bfcca6c2 100644
          last_rumble_ms[dev_addr][instance] = now;
      }
      last_rumble[dev_addr][instance] = rumble;
-@@ -204,6 +308,10 @@ static void sc2_process(uint8_t dev_addr, uint8_t instance,
++#ifdef CONFIG_SC2_SWITCHER
++    uint8_t h[3];
++    if (here && sc2_map_haptic(h) && tuh_hid_send_report(dev_addr, instance, 0x82, h, sizeof(h))) sc2_map_haptic_sent(h[0]);
++#endif
+ }
+ 
+ static void sc2_process(uint8_t dev_addr, uint8_t instance,
+@@ -204,6 +312,10 @@ static void sc2_process(uint8_t dev_addr, uint8_t instance,
      }
  #endif
  
@@ -776,7 +783,7 @@ index 8190bb97..bfcca6c2 100644
      // Battery status (0x43, TritonBatteryStatus_t): byte 1 = charge state
      // (0 reset, 1 discharging, 2 charging, 3 src-validate, 4 charge-done),
      // byte 2 = level 0-100. Cache it and attach to the next 0x42 input event.
-@@ -214,6 +322,27 @@ static void sc2_process(uint8_t dev_addr, uint8_t instance,
+@@ -214,6 +326,27 @@ static void sc2_process(uint8_t dev_addr, uint8_t instance,
          return;
      }
  
@@ -804,7 +811,7 @@ index 8190bb97..bfcca6c2 100644
      // The SC2 vendor interface emits report ID 0x45. Anything else is a lizard
      // report from the kbd/mouse interfaces (which we claimed by VID/PID). Forward
      // those to the generic handlers so lizard mode still drives gamepad output —
-@@ -230,6 +359,7 @@ static void sc2_process(uint8_t dev_addr, uint8_t instance,
+@@ -230,6 +363,7 @@ static void sc2_process(uint8_t dev_addr, uint8_t instance,
      if (len < SC2_MIN_REPORT_LEN) {
          return;  // native report but truncated
      }
@@ -812,7 +819,7 @@ index 8190bb97..bfcca6c2 100644
  
      // --- Buttons (0x42 TritonMTUFull_t; byte 0x02-0x05, bit = byte*8+n) ---
      uint32_t buttons = 0;
-@@ -263,10 +393,10 @@ static void sc2_process(uint8_t dev_addr, uint8_t instance,
+@@ -263,10 +397,10 @@ static void sc2_process(uint8_t dev_addr, uint8_t instance,
      // 0x18/0x1a, touch = byte 0x04 bit5 (bitpos 37).
      bool lpad_touch = sc2_bit(report, 41);
      bool rpad_touch = sc2_bit(report, 37);
@@ -827,7 +834,7 @@ index 8190bb97..bfcca6c2 100644
      bool has_touch = (lpad_touch || rpad_touch);
  
      // --- Sticks (int16 LE ±32767; Valve +Y = up → invert to HID 0=up) ----
-@@ -308,7 +438,11 @@ static void sc2_process(uint8_t dev_addr, uint8_t instance,
+@@ -308,7 +442,11 @@ static void sc2_process(uint8_t dev_addr, uint8_t instance,
          .accel = {accel_x, accel_z, imu_negate_s16(accel_y)},
          .gyro  = {gyro_x,  gyro_z,  imu_negate_s16(gyro_y)},
          .gyro_range  = 2000,
@@ -839,7 +846,7 @@ index 8190bb97..bfcca6c2 100644
          .battery_level = batt_level[dev_addr][instance],
          .battery_charging = batt_charging[dev_addr][instance],
          .has_touch = has_touch,
-@@ -317,6 +451,12 @@ static void sc2_process(uint8_t dev_addr, uint8_t instance,
+@@ -317,6 +455,12 @@ static void sc2_process(uint8_t dev_addr, uint8_t instance,
              { .x = (uint16_t)rpad_x, .y = (uint16_t)rpad_y, .active = rpad_touch },
          },
      };

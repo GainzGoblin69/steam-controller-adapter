@@ -8,7 +8,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 
-#define SC2_FW_VERSION  "1.5.0"
+#define SC2_FW_VERSION  "1.6.0"
 #define SC2_CFG_VERSION 2   // 2: added the PS5 layout and touchpad pad modes
 
 // Physical inputs (index into map[])
@@ -25,6 +25,7 @@ enum { OUT_NONE, OUT_BOTTOM, OUT_RIGHT, OUT_LEFT, OUT_TOP, OUT_L1, OUT_R1, OUT_L
 enum { PAD_OFF, PAD_LEFT_STICK, PAD_RIGHT_STICK, PAD_DPAD,
        PAD_TOUCH, PAD_TOUCH_HALF, PAD_MODE_COUNT };   // the last two: PS5 touchpad
 enum { START_LAST, START_XBOX, START_SWITCH, START_PS5, START_STEAM, START_MOUSE, START_COUNT };
+enum { HAPTICS_MEDIUM, HAPTICS_OFF, HAPTICS_LIGHT, HAPTICS_STRONG, HAPTICS_COUNT };
 enum { RSTICK_POINTER, RSTICK_SCROLL, RSTICK_ARROWS, RSTICK_OFF, RSTICK_COUNT };    // mouse mode
 enum { PROFILE_XBOX, PROFILE_SWITCH, PROFILE_PS5, PROFILE_COUNT };
 enum { INV_PITCH = 1, INV_YAW = 2, INV_ROLL = 4, INV_LSTICK_Y = 8, INV_RSTICK_Y = 16, INV_FLAGS = 31 };
@@ -48,7 +49,7 @@ typedef struct __attribute__((packed)) {
     uint8_t mouse_speed, scroll_speed;  // 10..250 %, 0 = 100 %
     uint8_t scroll_flip;                // 1 = the page follows the thumb
     uint8_t mouse_rstick;               // RSTICK_*
-    uint8_t reserved[1];
+    uint8_t pad_haptics;                // HAPTICS_*
     sc2_profile_t p[PROFILE_COUNT];
 } sc2_cfg_t;
 _Static_assert(sizeof(sc2_profile_t) == 48 && sizeof(sc2_cfg_t) == 152, "wire format");
