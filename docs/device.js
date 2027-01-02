@@ -1,7 +1,7 @@
 // Talks to the adapter in setup mode over WebUSB (EP0 vendor requests only).
 export const VID = 0xcafe, PID = 0x5c2a;
 export const CFG_VERSION = 2, CFG_SIZE = 152, PROFILE_AT = [8, 56, 104], PROFILE_SIZE = 48;
-export const MODE = { XBOX: 2, SWITCH: 17, PS5: 15, STEAM: 19, SWITCH_BASIC: 5 }, TIMER = 31;
+export const MODE = { XBOX: 2, SWITCH: 17, PS5: 15, STEAM: 19, MOUSE: 20, SWITCH_BASIC: 5 }, TIMER = 31;
 const BOOTLOADER = 0xb007;
 const R = { INFO: 1, GET: 2, SET: 3, SAVE: 4, STATUS: 5, LIVE: 6, LEAVE: 7, RUMBLE: 8 };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -13,7 +13,7 @@ export function decode(bytes) {
   const b = new Uint8Array(bytes.buffer ? bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) : bytes);
   const v1 = b.length === 104 && b[0] === 1;  // 1.0 had no PS5 layout
   if (!v1 && (b.length !== CFG_SIZE || b[0] !== CFG_VERSION)) throw new Error('These settings are from a different version.');
-  return { startMode: b[1], idleOff: b[2], p: PROFILE_AT.map((o, n) => {
+  return { startMode: b[1], idleOff: b[2], mouseSpeed: b[3] || 100, scrollSpeed: b[4] || 100, scrollFlip: b[5], p: PROFILE_AT.map((o, n) => {
     if (v1 && n === 2) return defaults().p[2];
     const p = { map: [...b.slice(o, o + 28)] };
     F.forEach((k, i) => p[k] = b[o + 28 + i]);
@@ -22,13 +22,14 @@ export function decode(bytes) {
 }
 export function encode(s) {
   const b = new Uint8Array(CFG_SIZE);
-  b[0] = CFG_VERSION; b[1] = s.startMode; b[2] = s.idleOff;
+  b[0] = CFG_VERSION; b[1] = s.startMode; b[2] = s.idleOff; b[3] = s.mouseSpeed; b[4] = s.scrollSpeed; b[5] = s.scrollFlip;
   s.p.forEach((p, n) => { b.set(p.map, PROFILE_AT[n]); F.forEach((k, i) => b[PROFILE_AT[n] + 28 + i] = p[k]); });
   return b;
 }
 export function check(s) {
   const int = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
-  return !!s && int(s.startMode, 0, 4) && int(s.idleOff, 0, 120) && Array.isArray(s.p) && s.p.length === 3 && s.p.every(p =>
+  return !!s && int(s.startMode, 0, 5) && int(s.idleOff, 0, 120) &&
+    int(s.mouseSpeed, 10, 250) && int(s.scrollSpeed, 10, 250) && int(s.scrollFlip, 0, 1) && Array.isArray(s.p) && s.p.length === 3 && s.p.every(p =>
     p && Array.isArray(p.map) && p.map.length === 28 && p.map.every(v => int(v, 0, 18)) &&
     int(p.lpadMode, 0, 5) && int(p.rpadMode, 0, 5) && int(p.lpadSens, 10, 200) && int(p.rpadSens, 10, 200) &&
     int(p.lDead, 0, 50) && int(p.rDead, 0, 50) && int(p.trigger, 1, 100) && int(p.rumble, 0, 200) &&
@@ -39,7 +40,7 @@ export function defaults() {
   const p = () => ({ map: [...map], lpadMode: 3, rpadMode: 2, lpadSens: 100, rpadSens: 100, lDead: 0, rDead: 0,
     trigger: 16, rumble: 100, gyroPitch: 100, gyroYaw: 100, gyroRoll: 100, invert: 0 });
   const ps5 = p(); ps5.lpadMode = ps5.rpadMode = 5; ps5.map[22] = ps5.map[23] = 14;
-  return { startMode: 0, idleOff: 0, p: [p(), p(), ps5] };
+  return { startMode: 0, idleOff: 0, mouseSpeed: 100, scrollSpeed: 100, scrollFlip: 0, p: [p(), p(), ps5] };
 }
 
 export class Adapter {

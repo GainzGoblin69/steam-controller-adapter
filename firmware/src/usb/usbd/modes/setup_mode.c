@@ -74,7 +74,8 @@ static bool      want_save;
 static bool playable(uint16_t m)
 { return m == USB_OUTPUT_MODE_XINPUT || m == USB_OUTPUT_MODE_SWITCH_PRO ||
          m == USB_OUTPUT_MODE_SWITCH || m == USB_OUTPUT_MODE_DUALSENSE ||
-         m == USB_OUTPUT_MODE_STEAM; }
+         m == USB_OUTPUT_MODE_STEAM ||
+         m == USB_OUTPUT_MODE_MOUSE; }
 
 static bool reply(uint8_t rhport, tusb_control_request_t const* r, const void* d, uint16_t n)
 { return tud_control_xfer(rhport, r, (void*)(uintptr_t)d, n); }
@@ -97,6 +98,7 @@ bool setup_mode_control(uint8_t rhport, uint8_t stage, tusb_control_request_t co
             .cfg_size = sizeof(sc2_cfg_t), .live_size = sizeof(sc2_live_t),
             .modes = 1u << USB_OUTPUT_MODE_XINPUT | 1u << USB_OUTPUT_MODE_SWITCH_PRO | 1u << USB_OUTPUT_MODE_SWITCH |
                      1u << USB_OUTPUT_MODE_DUALSENSE | 1u << USB_OUTPUT_MODE_STEAM |
+                     1u << USB_OUTPUT_MODE_MOUSE |
                      1u << 31,   // not a mode: has the turn-off timer
             .fw = SC2_FW_VERSION };
         platform_get_unique_id(i.id, sizeof(i.id));

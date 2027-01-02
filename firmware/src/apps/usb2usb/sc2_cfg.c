@@ -48,6 +48,7 @@ bool sc2_cfg_upgrade(sc2_cfg_t* out, const uint8_t* d, uint32_t len)
 bool sc2_cfg_valid(const sc2_cfg_t* c)
 {
     if (c->version != SC2_CFG_VERSION || c->start_mode >= START_COUNT || c->idle_off > 120) return false;
+    if (c->mouse_speed > 250 || c->scroll_speed > 250 || c->scroll_flip > 1) return false;
     for (int i = 0; i < PROFILE_COUNT; i++) {
         const sc2_profile_t* p = &c->p[i];
         for (int s = 0; s < SC2_MAP_SLOTS; s++) if (p->map[s] >= OUT_COUNT) return false;

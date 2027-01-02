@@ -19,6 +19,7 @@ void router_submit_input(const input_event_t*e){ ev=*e;nev++;
   swpro_state_t s={.buttons=e->buttons,.lx=e->analog[0],.ly=e->analog[1],.rx=e->analog[2],.ry=e->analog[3],
    .zl=(e->buttons&JP_BUTTON_L2)!=0,.zr=(e->buttons&JP_BUTTON_R2)!=0,.battery=e->battery_level};
   swpro_set_state(&s); if(e->has_motion) swpro_add_motion(e->accel,e->gyro,e->accel_range,e->gyro_range);}
+static int qx,qy,mw,mb,nmouse;void mouse_mode_input(int32_t x,int32_t y,int32_t w,uint8_t b){qx+=x;qy+=y;mw+=w;mb=b;nmouse++;}
 static int nsteam;void steam_mode_input(uint8_t a,uint8_t i,const uint8_t*r,uint16_t n){nsteam++;} void steam_mode_unmount(uint8_t a){}
 static int fails; 
 #define CHECK(c,...) do{ if(!(c)){fails++;printf("FAIL %d: ",__LINE__);printf(__VA_ARGS__);puts("");} }while(0)
@@ -136,6 +137,31 @@ int main(void){
  feed(0x45,z);MODE=USB_OUTPUT_MODE_XINPUT;r=z;r.b=P4|2;feed(0x45,r);T+=700;feed(0x45,r);CHECK(sc2_map_take_mode_request()==USB_OUTPUT_MODE_DUALSENSE,"-> PS5");feed(0x45,z);
  r=z;r.b=P4|0x10000;feed(0x45,r);T+=700;feed(0x45,r);CHECK(sc2_map_take_mode_request()==-1,"Steam button left alone");feed(0x45,z);r.b=P4|1;feed(0x45,r);T+=700;feed(0x45,r);CHECK(sc2_map_take_mode_request()==USB_OUTPUT_MODE_STEAM,"-> Steam");feed(0x45,z);
  {int n=nev;MODE=USB_OUTPUT_MODE_STEAM;r=z;r.b=1;feed(0x45,r);CHECK(nev==n&&nsteam,"Steam mode bypasses the mapper");r.b=P4|4;feed(0x45,r);T+=700;feed(0x45,r);CHECK(sc2_map_take_mode_request()==USB_OUTPUT_MODE_XINPUT,"leaves Steam mode");feed(0x45,z);MODE=USB_OUTPUT_MODE_XINPUT;}
+ // ---- mouse ----
+ MODE=USB_OUTPUT_MODE_XINPUT;feed(0x45,z);r=z;r.b=P4|0x400;feed(0x45,r);T+=700;feed(0x45,r);CHECK(sc2_map_take_mode_request()==USB_OUTPUT_MODE_MOUSE,"-> mouse");feed(0x45,z);
+ MODE=USB_OUTPUT_MODE_MOUSE;{int n=nev;const int RT_=0x200000,LT_=0x2000000;
+#define ZERO qx=qy=mw=0
+ // entering with the buttons still held must do nothing
+ r=z;r.b=P4|0x400|RT_;r.rt=32767;ZERO;feed(0x45,r);r.rpx=9000;feed(0x45,r);CHECK(!qx&&!mb,"combo does nothing");feed(0x45,z);
+ r=z;r.b=RT_;r.rpx=-20000;r.rpy=20000;ZERO;feed(0x45,r);CHECK(!qx&&!qy,"landing doesn't move");
+ for(int i=0;i<100;i++){r.rpx+=400;r.rpy-=200;feed(0x45,r);}CHECK(abs(qx-666)<=2&&abs(qy-333)<=2,"right and down %d %d",qx,qy);CHECK(!mw&&!mb,"only movement");
+ ZERO;for(int i=0;i<500;i++){raw q=r;q.rpx+=i%3*20;q.rpy-=i%2*30;feed(0x45,q);}CHECK(!qx&&!qy,"resting thumb is still %d %d",qx,qy);
+ ZERO;for(int i=0;i<1000;i++){r.rpx-=7;feed(0x45,r);}CHECK(abs(qx+116)<=2,"slow slide counts %d",qx);
+ ZERO;feed(0x45,z);r.rpx=30000;r.rpy=-30000;feed(0x45,r);CHECK(!qx&&!qy,"lift and land elsewhere");
+ ZERO;r.rpx=0;feed(0x45,r);CHECK(!qx,"jump ignored");
+ sc2_cfg.mouse_speed=200;for(int i=0;i<60;i++){r.rpx+=100;feed(0x45,r);}CHECK(abs(qx-200)<=2,"double speed %d",qx);sc2_cfg.mouse_speed=0;
+ // clicks, and dragging
+ r.rt=32767;ZERO;feed(0x45,r);CHECK(mb==1,"right trigger = left click %d",mb);r.rpx+=600;feed(0x45,r);CHECK(mb==1&&qx==10,"drag %d",qx);
+ r.rt=9500;feed(0x45,r);CHECK(mb==1,"held while easing off");r.rt=3000;feed(0x45,r);CHECK(!mb,"released");
+ r.lt=32767;feed(0x45,r);CHECK(mb==2,"left trigger = right click %d",mb);r.rt=32767;feed(0x45,r);CHECK(mb==3,"both");
+ uint8_t off[2]={0x79,1};sc2_process(1,2,off,2);CHECK(!mb,"controller off lets go");feed(0x45,z);
+ // scroll
+ r=z;r.b=LT_;r.lpy=-20000;ZERO;feed(0x45,r);for(int i=0;i<100;i++){r.lpy+=400;feed(0x45,r);}CHECK(mw==8&&!qx&&!qy&&!mb,"thumb up = wheel up %d",mw);
+ sc2_cfg.scroll_flip=1;ZERO;for(int i=0;i<50;i++){r.lpy-=400;feed(0x45,r);}CHECK(mw>=3,"flipped %d",mw);sc2_cfg.scroll_flip=0;
+ r=z;r.b=0xF|0x3C00;ZERO;feed(0x45,r);CHECK(!mb&&!qx&&!mw,"other buttons do nothing");CHECK(sc2_map_take_mode_request()==-1,"no request");
+ r.b=P4|2;feed(0x45,r);T+=700;feed(0x45,r);CHECK(sc2_map_take_mode_request()==USB_OUTPUT_MODE_DUALSENSE,"leaves mouse mode");feed(0x45,z);
+ CHECK(nev==n+1,"nothing goes to the gamepad path but the release (%d)",nev-n);}
+ {sc2_cfg_t q;sc2_cfg_defaults(&q);q.mouse_speed=251;CHECK(!sc2_cfg_valid(&q),"speed limit");}
  // ---- turn off when unused ----
  for(int m=0;m<2;m++){MODE=m?USB_OUTPUT_MODE_STEAM:USB_OUTPUT_MODE_SWITCH_PRO;int offs=0,at=0;
 #define MIN(n,code) for(int k=0;k<(n)*600;k++){T+=100;code;feed(0x45,r);npoff=0;sc2_task(1,2,0);if(npoff){if(!offs)at=k;offs+=npoff;}}

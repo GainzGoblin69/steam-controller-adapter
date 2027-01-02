@@ -3,6 +3,7 @@
 #include "sc2_map.h"
 #include "core/buttons.h"
 #include "usb/usbd/usbd.h"
+#include "usb/usbd/modes/mouse_mode.h"
 #include "apps/usb2usb/sc2_cfg.h"
 #include <string.h>
 
@@ -10,6 +11,12 @@
 #define PAD_FULL_SWIPE  20000   // of 65535 at 100 %: slide this far for full stick
 #define PAD_DEADZONE    1500
 #define DPAD_CLICK_DEAD 9000
+#define MOUSE_UNITS     60      // pad travel per pixel at 100 %: about 1100 across the pad
+#define SCROLL_UNITS    5000    // pad travel per wheel step at 100 %
+#define MOUSE_STILL     48      // smaller changes are sensor noise
+#define MOUSE_JUMP      16000   // in one report: a new touch, not a slide
+#define CLICK_ON        90      // trigger travel of 255
+#define CLICK_OFF       60
 
 sc2_live_t sc2_live = { .lx = 128, .ly = 128, .rx = 128, .ry = 128 };
 
@@ -43,6 +50,7 @@ void sc2_map_disconnected(void)
 {
     memset(&sc2_live, 0, sizeof(sc2_live));
     sc2_live.lx = sc2_live.ly = sc2_live.rx = sc2_live.ry = 128;
+    mouse_mode_input(0, 0, 0, 0);           // never leave a mouse button held
 }
 
 static uint32_t isqrt(uint32_t v)
@@ -127,6 +135,42 @@ static void touchpad(input_event_t* ev, const sc2_profile_t* p)
     ev->has_touch = true;
 }
 
+// ---- mouse: right pad moves, left pad scrolls, right trigger left-clicks ----
+typedef struct { bool down; int32_t x, y, rx, ry; } slide_t;
+
+// Movement since the last report in whole steps; what's left over is kept.
+static void slide(slide_t* s, bool touched, int32_t x, int32_t y, int32_t speed, int32_t units, int32_t* ox, int32_t* oy)
+{
+    *ox = *oy = 0;
+    const int32_t dx = x - s->x, dy = y - s->y, ax = dx < 0 ? -dx : dx, ay = dy < 0 ? -dy : dy;
+    if (!touched) { s->down = false; return; }
+    if (!s->down || ax > MOUSE_JUMP || ay > MOUSE_JUMP) { *s = (slide_t){ true, x, y, 0, 0 }; return; }
+    if (ax < MOUSE_STILL && ay < MOUSE_STILL) return;   // position kept, so slow slides still count
+    s->x = x; s->y = y;
+    s->rx += dx * speed; s->ry += dy * speed; units *= 100;
+    *ox = s->rx / units; s->rx -= *ox * units;
+    *oy = s->ry / units; s->ry -= *oy * units;
+}
+
+static void mouse(const input_event_t* ev, uint32_t src, bool off)
+{
+    static slide_t move, scroll;
+    static uint8_t held;
+    int32_t dx, dy, sx, sy;
+    const int32_t ms = sc2_cfg.mouse_speed ? sc2_cfg.mouse_speed : 100, ss = sc2_cfg.scroll_speed ? sc2_cfg.scroll_speed : 100;
+    slide(&move, !off && ev->touch[1].active, ev->touch[1].x, ev->touch[1].y, ms, MOUSE_UNITS, &dx, &dy);
+    slide(&scroll, !off && ev->touch[0].active, ev->touch[0].x, ev->touch[0].y, ss, SCROLL_UNITS, &sx, &sy);
+    const uint8_t pull[2] = { ev->analog[ANALOG_R2], ev->analog[ANALOG_L2] };
+    for (int i = 0; i < 2; i++) {
+        const bool click = src & (i ? S(SRC_LT) : S(SRC_RT));
+        if (off) held &= (uint8_t)~(1 << i);
+        else if (click || pull[i] >= CLICK_ON) held |= (uint8_t)(1 << i);
+        else if (pull[i] < CLICK_OFF) held &= (uint8_t)~(1 << i);
+    }
+    // Thumb up = wheel up, unless the page should follow the thumb.
+    mouse_mode_input(dx, dy, sc2_cfg.scroll_flip ? sy : -sy, held);
+}
+
 static int16_t scale16(int16_t v, uint8_t pct, bool inv)
 { int32_t r = (int32_t)v * pct / 100; if (inv) r = -r; return r > 32767 ? 32767 : r < -32768 ? -32768 : (int16_t)r; }
 
@@ -150,16 +194,18 @@ void sc2_map_apply(input_event_t* ev, uint32_t raw, int mode, uint32_t now)
         .pad = { ev->touch[0].x, ev->touch[0].y, ev->touch[1].x, ev->touch[1].y },
     };
 
-    // --- Mode change: all four back buttons + X (Xbox) / Y (Switch) / B (PS5) / A (Steam) / D-pad up (setup).
+    // --- Mode change: all four back buttons + X (Xbox) / Y (Switch) / B (PS5) / A (Steam)
+    //     / D-pad down (mouse) / D-pad up (setup).
     // Not the Steam button: with the back buttons it is the controller's own "backpack mode" (off).
     // Always the physical buttons, whatever they are mapped to.
-    const uint32_t pick = src & (S(SRC_X) | S(SRC_Y) | S(SRC_B) | S(SRC_A) | S(SRC_DU));
+    const uint32_t pick = src & (S(SRC_X) | S(SRC_Y) | S(SRC_B) | S(SRC_A) | S(SRC_DU) | S(SRC_DD));
     if ((src & PADDLES) == PADDLES) {
         chord = true;
         int want = pick == S(SRC_X) ? USB_OUTPUT_MODE_XINPUT
                  : pick == S(SRC_Y) ? USB_OUTPUT_MODE_SWITCH_PRO
                  : pick == S(SRC_B) ? USB_OUTPUT_MODE_DUALSENSE
                  : pick == S(SRC_A) ? USB_OUTPUT_MODE_STEAM
+                 : pick == S(SRC_DD) ? USB_OUTPUT_MODE_MOUSE
                  : pick == S(SRC_DU) ? USB_OUTPUT_MODE_SETUP : -1;
         static int last_want = -1;
         if (want < 0 || want != last_want) { combo_since = now ? now : 1; }
@@ -172,9 +218,10 @@ void sc2_map_apply(input_event_t* ev, uint32_t raw, int mode, uint32_t now)
     // Swallow buttons until the whole chord is released, so letting go of it
     // can't press anything in the game.
     if (chord) {
-        if (src & (PADDLES | S(SRC_X) | S(SRC_Y) | S(SRC_B) | S(SRC_A) | S(SRC_DU))) { ev->buttons = 0; ev->touch[0].active = ev->touch[1].active = false; lp.down = rp.down = false; return; }
+        if (src & (PADDLES | S(SRC_X) | S(SRC_Y) | S(SRC_B) | S(SRC_A) | S(SRC_DU) | S(SRC_DD))) { if (mode == USB_OUTPUT_MODE_MOUSE) mouse(ev, 0, true); ev->buttons = 0; ev->touch[0].active = ev->touch[1].active = false; lp.down = rp.down = false; return; }
         chord = false;
     }
+    if (mode == USB_OUTPUT_MODE_MOUSE) { mouse(ev, src, false); return; }
     if (mode == USB_OUTPUT_MODE_STEAM) return;   // passed through separately
     if (mode == USB_OUTPUT_MODE_SETUP) return;   // shown in the app, sent nowhere
 

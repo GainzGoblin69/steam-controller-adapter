@@ -8,7 +8,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 
-#define SC2_FW_VERSION  "1.3.0"
+#define SC2_FW_VERSION  "1.4.0"
 #define SC2_CFG_VERSION 2   // 2: added the PS5 layout and touchpad pad modes
 
 // Physical inputs (index into map[])
@@ -24,7 +24,7 @@ enum { OUT_NONE, OUT_BOTTOM, OUT_RIGHT, OUT_LEFT, OUT_TOP, OUT_L1, OUT_R1, OUT_L
 
 enum { PAD_OFF, PAD_LEFT_STICK, PAD_RIGHT_STICK, PAD_DPAD,
        PAD_TOUCH, PAD_TOUCH_HALF, PAD_MODE_COUNT };   // the last two: PS5 touchpad
-enum { START_LAST, START_XBOX, START_SWITCH, START_PS5, START_STEAM, START_COUNT };
+enum { START_LAST, START_XBOX, START_SWITCH, START_PS5, START_STEAM, START_MOUSE, START_COUNT };
 enum { PROFILE_XBOX, PROFILE_SWITCH, PROFILE_PS5, PROFILE_COUNT };
 enum { INV_PITCH = 1, INV_YAW = 2, INV_ROLL = 4, INV_LSTICK_Y = 8, INV_RSTICK_Y = 16, INV_FLAGS = 31 };
 
@@ -44,7 +44,9 @@ typedef struct __attribute__((packed)) {
     uint8_t version;                    // SC2_CFG_VERSION
     uint8_t start_mode;                 // START_*
     uint8_t idle_off;                   // minutes without use before the controller is turned off, 0 = never
-    uint8_t reserved[5];
+    uint8_t mouse_speed, scroll_speed;  // 10..250 %, 0 = 100 %
+    uint8_t scroll_flip;                // 1 = the page follows the thumb
+    uint8_t reserved[2];
     sc2_profile_t p[PROFILE_COUNT];
 } sc2_cfg_t;
 _Static_assert(sizeof(sc2_profile_t) == 48 && sizeof(sc2_cfg_t) == 152, "wire format");

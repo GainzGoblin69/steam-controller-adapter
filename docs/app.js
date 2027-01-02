@@ -1,7 +1,7 @@
 import { Adapter, MODE, TIMER, decode, encode, check, defaults } from './device.js';
 import { Updater, askUpdater, knownUpdater, sha256, soon } from './updater.js';
 
-export const APP_VERSION = '1.3.0';
+export const APP_VERSION = '1.4.0';
 const $ = s => document.querySelector(s), main = $('#main'), sheet = $('#sheet');
 const store = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch {} } };
 const clone = o => JSON.parse(JSON.stringify(o)), same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -128,13 +128,18 @@ function renderAdapter() {
   main.innerHTML = `
   <h2>Finish and play</h2>
   <p>Saves your changes and sets which system the adapter is ready for. Then unplug it from this phone and plug it in there.</p>
-  <div class="actions">${[[MODE.SWITCH, 'Use with Switch 2'], [MODE.XBOX, 'Use with PC as Xbox'], [MODE.PS5, 'Use with PC as PS5'], [MODE.STEAM, 'Use with Steam']].filter(([m]) => !dev || dev.can(m)).map(([m, t]) => `<button type="button" class="go" data-leave="${m}" ${dev ? '' : 'disabled'}>${t}</button>`).join('')}</div>
-  <p class="soft small">While playing, hold all four back buttons with Y for Switch 2, X for Xbox, B for PS5, A for Steam, or D-pad up for this setup.</p>
+  <div class="actions">${[[MODE.SWITCH, 'Use with Switch 2'], [MODE.XBOX, 'Use with PC as Xbox'], [MODE.PS5, 'Use with PC as PS5'], [MODE.STEAM, 'Use with Steam'], [MODE.MOUSE, 'Use as a mouse']].filter(([m]) => !dev || dev.can(m)).map(([m, t]) => `<button type="button" class="go" data-leave="${m}" ${dev ? '' : 'disabled'}>${t}</button>`).join('')}</div>
+  <p class="soft small">While playing, hold all four back buttons with Y for Switch 2, X for Xbox, B for PS5, A for Steam, D-pad down for mouse, or D-pad up for this setup.</p>
   <p class="soft small">Pick PS5 for PC games that support a PS5 controller, and Xbox for the rest. If you launch a game through Steam, turn off Steam Input for it so the game sees the PS5 controller itself.</p>
   <p class="soft small">Use with Steam passes your controller through untouched. Steam's own settings apply there, not the ones in this app.</p>
-  <div class="setting"><label for="start"><b>When it gets power, start as</b></label><select id="start">${['Whatever was used last', 'PC as Xbox', 'Switch 2', 'PC as PS5', 'Steam'].map((t, i) => i === 4 && dev && !dev.can(MODE.STEAM) ? '' : `<option value="${i}" ${cur.startMode === i ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
+  <div class="setting"><label for="start"><b>When it gets power, start as</b></label><select id="start">${['Whatever was used last', 'PC as Xbox', 'Switch 2', 'PC as PS5', 'Steam', 'Mouse'].map((t, i) => i > 3 && dev && !dev.can(i === 4 ? MODE.STEAM : MODE.MOUSE) ? '' : `<option value="${i}" ${cur.startMode === i ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
   ${dev && !dev.can(TIMER) ? '' : `<div class="setting"><label for="idle"><b>Turn the controller off after</b></label><select id="idle">${[...new Set([0, 5, 10, 15, 30, 60, cur.idleOff])].sort((a, b) => a - b).map(n => `<option value="${n}" ${cur.idleOff === n ? 'selected' : ''}>${n ? `${n} minutes without use` : 'Never'}</option>`).join('')}</select>
   <p class="soft small">Saves battery in every mode. Pressing, touching or moving the controller restarts the timer. Not used while it is plugged in by cable.</p></div>`}
+  ${dev && !dev.can(MODE.MOUSE) ? '' : `<h2>Mouse</h2>
+  <p class="soft small">The right trackpad moves the pointer and the left one scrolls. The right trigger is left click and the left trigger is right click.</p>
+  ${[['mouseSpeed', 'Pointer speed'], ['scrollSpeed', 'Scroll speed']].map(([k, t]) => `<div class="setting"><div class="top"><label for="${k}"><b>${t}</b></label><output id="o-${k}">${cur[k]}%</output></div>
+  <input type="range" id="${k}" data-all="${k}" min="10" max="250" step="5" value="${cur[k]}"></div>`).join('')}
+  <label class="check"><input type="checkbox" id="scrollFlip" ${cur.scrollFlip ? 'checked' : ''}><span>Reverse scrolling, so the page follows your thumb</span></label>`}
   <h2>Updates</h2>
   <p id="fwline">${fw ? `The adapter has firmware ${esc(fw)}. ` : ''}${newer ? `<b>Version ${esc(bundled.version)} is ready to install.</b>` : fw && bundled ? 'That is the newest version this app has.' : ''}</p>
   <div class="actions"><button type="button" id="update" ${dev && bundled ? '' : 'disabled'} class="${newer ? 'go' : ''}">${newer ? 'Update adapter' : 'Reinstall firmware'}</button>
@@ -337,7 +342,7 @@ document.addEventListener('click', async e => {
   if (d.view) { view = d.view; render(); scrollTo(0, 0); }
   else if (d.profile) { profile = +d.profile; store.set('profile', profile); render(); }
   else if (d.key) chooseOutput(+d.key);
-  else if (d.leave) { if (!(await saveNow())) return; const m = +d.leave; busy = true; await dev.leave(m).catch(() => {}); await dev.close(); dev = null; cur = saved = null; busy = false; render(); toast(`Ready for ${m === MODE.SWITCH ? 'Switch 2' : m === MODE.STEAM ? 'Steam' : 'your PC'}. You can unplug it now.`); }
+  else if (d.leave) { if (!(await saveNow())) return; const m = +d.leave; busy = true; await dev.leave(m).catch(() => {}); await dev.close(); dev = null; cur = saved = null; busy = false; render(); toast(`Ready for ${m === MODE.SWITCH ? 'Switch 2' : m === MODE.STEAM ? 'Steam' : m === MODE.MOUSE ? 'mouse mode' : 'your PC'}. You can unplug it now.`); }
   else switch (t.id) {
     case 'connect': try { await reconnect(await Adapter.ask()); } catch (x) { if (x?.name !== 'NotFoundError') $('#err').textContent = explain(x); else $('#err').textContent = 'No adapter was chosen. If the list was empty, check that its light is blue-green and the cable carries data.'; } break;
     case 'status': if (demo) { if (!keep) { cur = saved = null; demo = false; } else { demo = false; cur = saved = null; } render(); } break;
@@ -351,11 +356,12 @@ document.addEventListener('click', async e => {
     case 'check': checkUpdates(); break;
     case 'export': { const u = URL.createObjectURL(new Blob([JSON.stringify({ app: 'steam-controller-adapter', settings: cur }, null, 1)], { type: 'application/json' })); const a = document.createElement('a'); a.href = u; a.download = 'controller-adapter-backup.json'; a.click(); setTimeout(() => URL.revokeObjectURL(u), 5000); break; }
     case 'import': $('#file').click(); break;
-    case 'factory': if (await ask('Reset all settings?', 'Both layouts go back to how they started. Nothing changes on the adapter until you save.', 'Reset')) { cur = defaults(); render(); } break;
+    case 'factory': if (await ask('Reset all settings?', 'All layouts go back to how they started. Nothing changes on the adapter until you save.', 'Reset')) { cur = defaults(); render(); } break;
   }
 });
 document.addEventListener('input', e => {
-  const t = e.target, k = t.dataset.num;
+  const t = e.target, k = t.dataset.num, all = t.dataset.all;
+  if (all) { cur[all] = +t.value; $('#o-' + all).textContent = t.value + '%'; $('#savebar').hidden = !dirty() || demo; }
   if (t.type === 'range' && k) { P()[k] = +t.value; $('#o-' + k).textContent = t.value + t.dataset.unit; $('#savebar').hidden = !dirty() || demo; }
 });
 document.addEventListener('change', async e => {
@@ -363,10 +369,11 @@ document.addEventListener('change', async e => {
   if (t.dataset.num && t.tagName === 'SELECT') edit(p => p[t.dataset.num] = +t.value);
   else if (t.dataset.inv) edit(p => p.invert ^= +t.dataset.inv);
   else if (t.id === 'letters') edit(p => { const m = t.checked ? [2, 1, 4, 3] : [1, 2, 3, 4]; m.forEach((v, i) => p.map[i] = v); });
+  else if (t.id === 'scrollFlip') edit((p, c) => c.scrollFlip = +t.checked);
   else if (t.id === 'idle') edit((p, c) => c.idleOff = +t.value);
   else if (t.id === 'start') edit((p, c) => c.startMode = +t.value);
   else if (t.id === 'file' && t.files[0]) {
-    try { const j = JSON.parse(await t.files[0].text()); const s = j?.settings; if (s) s.idleOff ??= 0; if (s?.p?.length === 2) s.p.push(defaults().p[2]); if (j?.app !== 'steam-controller-adapter' || !check(s)) throw 0; cur = decode(encode(s)); render(); toast('Backup loaded. Save to put it on the adapter.'); }
+    try { const j = JSON.parse(await t.files[0].text()); const s = j?.settings; if (s) { s.idleOff ??= 0; s.mouseSpeed ??= 100; s.scrollSpeed ??= 100; s.scrollFlip ??= 0; } if (s?.p?.length === 2) s.p.push(defaults().p[2]); if (j?.app !== 'steam-controller-adapter' || !check(s)) throw 0; cur = decode(encode(s)); render(); toast('Backup loaded. Save to put it on the adapter.'); }
     catch { toast('That file is not a backup from this app.'); }
     t.value = '';
   }
